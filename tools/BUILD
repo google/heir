@@ -69,6 +69,7 @@ cc_binary(
         "@heir//lib/Dialect/Cheddar/IR:Dialect",
         "@heir//lib/Dialect/CheddarGPU/IR:Dialect",
         "@heir//lib/Dialect/Comb/IR:Dialect",
+        "@heir//lib/Dialect/CrossTPU/IR:Dialect",
         "@heir//lib/Dialect/Debug/IR:Dialect",
         "@heir//lib/Dialect/Jaxite/IR:Dialect",
         "@heir//lib/Dialect/JaxiteWord/IR:Dialect",

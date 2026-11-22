@@ -25,6 +25,8 @@
 #include "lib/Dialect/CheddarGPU/IR/CheddarGPUDialect.h"
 #include "lib/Dialect/CheddarGPU/Transforms/BufferizableOpInterfaceImpl.h"
 #include "lib/Dialect/Comb/IR/CombDialect.h"
+#include "lib/Dialect/CrossTPU/Conversions/CrossTPUToStableHLO/CrossTPUToStableHLO.h"
+#include "lib/Dialect/CrossTPU/IR/CrossTPUDialect.h"
 #include "lib/Dialect/Debug/IR/DebugDialect.h"
 #include "lib/Dialect/Debug/Transforms/Passes.h"
 #include "lib/Dialect/HEIRInterfaces.h"
@@ -34,6 +36,7 @@
 #include "lib/Dialect/Kernel/IR/KernelDialect.h"
 #include "lib/Dialect/Kernel/Transforms/Passes.h"
 #include "lib/Dialect/KeyMgmt/IR/KeyMgmtDialect.h"
+#include "lib/Dialect/LWE/Conversions/LWEToCrossTPU/LWEToCrossTPU.h"
 #include "lib/Dialect/LWE/Conversions/LWEToJaxiteWord/LWEToJaxiteWord.h"
 #include "lib/Dialect/LWE/Conversions/LWEToLattigo/LWEToLattigo.h"
 #include "lib/Dialect/LWE/Conversions/LWEToOpenfhe/LWEToOpenfhe.h"
@@ -269,6 +272,7 @@ void registerAllHEIRDialects(DialectRegistry& registry) {
   registry.insert<cheddar::CheddarDialect>();
   registry.insert<cheddar_gpu::CheddarGPUDialect>();
   registry.insert<comb::CombDialect>();
+  registry.insert<cross_tpu::CrossTPUDialect>();
   registry.insert<debug::DebugDialect>();
   registry.insert<jaxite::JaxiteDialect>();
   registry.insert<jaxiteword::JaxiteWordDialect>();
@@ -500,6 +504,8 @@ void registerAllHEIRPasses() {
   // Dialect conversion passes in HEIR
   bgv::registerBGVToLWEPasses();
   cheddar_gpu::registerCheddarGPUToGPUPasses();
+  cross_tpu::registerCrossTPUToStableHLOPasses();
+  lwe::registerLWEToCrossTPUPasses();
   lwe::registerLWEToJaxiteWordPasses();
   lwe::registerLWEToLattigoPasses();
   lwe::registerLWEToOpenfhePasses();
