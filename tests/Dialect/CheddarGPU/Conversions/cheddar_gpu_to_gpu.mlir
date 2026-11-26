@@ -10,7 +10,9 @@
 module attributes {cheddar_gpu.params = #params} {
 
   // CHECK: gpu.module @cheddar_kernels attributes {dlti.dl_spec = #dlti.dl_spec<
+  // CHECK-NOT: @__cheddar_q_inv
   // CHECK:   memref.global "private" constant @__cheddar_primes : memref<4xi32> = dense<[17, 97, 193, 257]>
+  // CHECK-NOT: @__cheddar_q_inv
   // CHECK:   gpu.func @cheddar_gpu_add_w32_deg65536
   // CHECK-SAME: (%[[ARG0:.*]]: memref<?x65536xi32>, %[[ARG1:.*]]: memref<?x65536xi32>, %[[ARG2:.*]]: memref<?x65536xi32>,
   // CHECK-SAME:  %[[ARG3:.*]]: i32, %[[ARG4:.*]]: i32, %[[ARG5:.*]]: i32) kernel {
@@ -299,6 +301,7 @@ module {
 
 module attributes {cheddar_gpu.params = #params_const} {
   // CHECK: gpu.module @cheddar_kernels
+  // CHECK-NOT: @__cheddar_q_inv
   // CHECK:   gpu.func @cheddar_gpu_add_const_w32_deg65536
   // CHECK:     memref.load %{{.*}}[%{{.*}}] : memref<?xi32>
   // CHECK:     gpu.return
@@ -423,6 +426,265 @@ module attributes {cheddar_gpu.params = #params_perm} {
     cheddar_gpu.permute_2 ins(%in_bx, %in_ax) outs(%out_bx, %out_ax) <{
       conj
     }> : memref<4x65536xi32>
+    return
+  }
+}
+
+// -----
+
+// CHECK-NOT: cheddar_gpu.mul
+// CHECK-NOT: cheddar_gpu.mul_const
+
+#params_mul = #cheddar_gpu.params<word = 32, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mul} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-DAG: memref.global "private" constant @__cheddar_primes : memref<4xi32> = dense<[17, 97, 193, 257]>
+  // CHECK-DAG: memref.global "private" constant @__cheddar_q_inv : memref<4xi32> = dense<
+  // CHECK:   gpu.func @cheddar_gpu_mul_w32_deg65536
+  // CHECK-SAME: (%[[M_OUT:.*]]: memref<?x65536xi32>, %[[M_LHS:.*]]: memref<?x65536xi32>, %[[M_RHS:.*]]: memref<?x65536xi32>,
+  // CHECK-SAME:  %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32) kernel {
+  // CHECK:     %[[M_PRIMES:.*]] = memref.get_global @__cheddar_primes : memref<4xi32>
+  // CHECK:     %[[M_Q:.*]] = memref.load %[[M_PRIMES]][%[[M_PIDX:.*]]] : memref<4xi32>
+  // CHECK:     %[[M_QINVS:.*]] = memref.get_global @__cheddar_q_inv : memref<4xi32>
+  // CHECK:     %[[M_QINV:.*]] = memref.load %[[M_QINVS]][%[[M_PIDX]]] : memref<4xi32>
+  // CHECK:     %[[M_L:.*]] = memref.load %[[M_LHS]]
+  // CHECK:     %[[M_R:.*]] = memref.load %[[M_RHS]]
+  // CHECK:     %[[M_LO:.*]], %[[M_HI:.*]] = arith.mulsi_extended %[[M_L]], %[[M_R]] : i32
+  // CHECK:     %[[M_M:.*]] = arith.muli %[[M_LO]], %[[M_QINV]] : i32
+  // CHECK:     %{{.*}}, %[[M_T:.*]] = arith.mulsi_extended %[[M_M]], %[[M_Q]] : i32
+  // CHECK:     %[[M_SUB:.*]] = arith.subi %[[M_HI]], %[[M_T]] : i32
+  // CHECK:     %[[M_ZERO:.*]] = arith.constant 0 : i32
+  // CHECK:     %[[M_NEG:.*]] = arith.cmpi slt, %[[M_SUB]], %[[M_ZERO]] : i32
+  // CHECK:     %[[M_ADDQ:.*]] = arith.addi %[[M_SUB]], %[[M_Q]] : i32
+  // CHECK:     %[[M_RES:.*]] = arith.select %[[M_NEG]], %[[M_ADDQ]], %[[M_SUB]] : i32
+  // CHECK:     memref.store %[[M_RES]], %[[M_OUT]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_mul_const_w32_deg65536
+  // CHECK-SAME: (%[[MC_OUT:.*]]: memref<?x65536xi32>, %[[MC_IN:.*]]: memref<?x65536xi32>, %[[MC_CST:.*]]: memref<?xi32>,
+  // CHECK-SAME:  %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32) kernel {
+  // CHECK:     %[[MC_PRIMES:.*]] = memref.get_global @__cheddar_primes : memref<4xi32>
+  // CHECK:     %[[MC_Q:.*]] = memref.load %[[MC_PRIMES]][%[[MC_PIDX:.*]]] : memref<4xi32>
+  // CHECK:     %[[MC_QINVS:.*]] = memref.get_global @__cheddar_q_inv : memref<4xi32>
+  // CHECK:     %[[MC_QINV:.*]] = memref.load %[[MC_QINVS]][%[[MC_PIDX]]] : memref<4xi32>
+  // CHECK:     %[[MC_INVAL:.*]] = memref.load %[[MC_IN]]
+  // CHECK:     %[[MC_CSTVAL:.*]] = memref.load %[[MC_CST]][%{{.*}}] : memref<?xi32>
+  // CHECK:     %[[MC_LO:.*]], %[[MC_HI:.*]] = arith.mulsi_extended %[[MC_INVAL]], %[[MC_CSTVAL]] : i32
+  // CHECK:     %[[MC_M:.*]] = arith.muli %[[MC_LO]], %[[MC_QINV]] : i32
+  // CHECK:     %{{.*}}, %[[MC_T:.*]] = arith.mulsi_extended %[[MC_M]], %[[MC_Q]] : i32
+  // CHECK:     %[[MC_SUB:.*]] = arith.subi %[[MC_HI]], %[[MC_T]] : i32
+  // CHECK:     %[[MC_RES:.*]] = arith.select %{{.*}}, %{{.*}}, %[[MC_SUB]] : i32
+  // CHECK:     memref.store %[[MC_RES]], %[[MC_OUT]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_mul_basic
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mul_w32_deg65536
+  func.func @test_mul_basic(
+      %out: memref<4x65536xi32>, %lhs: memref<4x65536xi32>,
+      %rhs: memref<4x65536xi32>) {
+    cheddar_gpu.mul %out, %lhs, %rhs <{
+      num_aux = 1 : i64
+    }> : memref<4x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_mul_kernel_reuse
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mul_w32_deg65536
+  func.func @test_mul_kernel_reuse(
+      %out: memref<3x65536xi32>, %lhs: memref<3x65536xi32>,
+      %rhs: memref<3x65536xi32>) {
+    cheddar_gpu.mul %out, %lhs, %rhs : memref<3x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_mul_const_basic
+  // CHECK-DAG: %[[MC0_POFF:.*]] = arith.constant 0 : i32
+  // CHECK-DAG: %[[MC0_NUMQ:.*]] = arith.constant 3 : i32
+  // CHECK-DAG: %[[MC0_AUX:.*]] = arith.constant 3 : i32
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mul_const_w32_deg65536
+  // CHECK-SAME: %[[MC0_POFF]] : i32, %[[MC0_NUMQ]] : i32, %[[MC0_AUX]] : i32)
+  func.func @test_mul_const_basic(
+      %out: memref<3x65536xi32>, %in: memref<3x65536xi32>,
+      %cst: memref<3xi32>) {
+    cheddar_gpu.mul_const %out, %in, %cst
+        : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_mul_const_with_offset_and_aux
+  // CHECK-DAG: %[[MC1_POFF:.*]] = arith.constant 1 : i32
+  // CHECK-DAG: %[[MC1_NUMQ:.*]] = arith.constant 2 : i32
+  // CHECK-DAG: %[[MC1_AUX:.*]] = arith.constant 3 : i32
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mul_const_w32_deg65536
+  // CHECK-SAME: %[[MC1_POFF]] : i32, %[[MC1_NUMQ]] : i32, %[[MC1_AUX]] : i32)
+  func.func @test_mul_const_with_offset_and_aux(
+      %out: memref<3x65536xi32>, %in: memref<3x65536xi32>,
+      %cst: memref<3xi32>) {
+    cheddar_gpu.mul_const %out, %in, %cst <{
+      prime_offset = 1 : i64,
+      num_aux = 1 : i64
+    }> : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mul_64 = #cheddar_gpu.params<word = 64, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mul_64} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-DAG: memref.global "private" constant @__cheddar_primes : memref<4xi64> = dense<[17, 97, 193, 257]>
+  // CHECK-DAG: memref.global "private" constant @__cheddar_q_inv : memref<4xi64> = dense<
+  // CHECK:   gpu.func @cheddar_gpu_mul_w64_deg65536
+  // CHECK:     arith.mulsi_extended %{{.*}}, %{{.*}} : i64
+  // CHECK:     arith.muli %{{.*}}, %{{.*}} : i64
+  // CHECK:     arith.mulsi_extended %{{.*}}, %{{.*}} : i64
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_mul_64bit
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mul_w64_deg65536
+  func.func @test_mul_64bit(
+      %out: memref<4x65536xi64>, %lhs: memref<4x65536xi64>,
+      %rhs: memref<4x65536xi64>) {
+    cheddar_gpu.mul %out, %lhs, %rhs <{
+      num_aux = 1 : i64
+    }> : memref<4x65536xi64>
+    return
+  }
+}
+
+// -----
+
+// CHECK-NOT: cheddar_gpu.tensor
+// CHECK-NOT: cheddar_gpu.tensor_square
+
+#params_tensor = #cheddar_gpu.params<word = 32, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_tensor} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-DAG: memref.global "private" constant @__cheddar_primes : memref<4xi32> = dense<[17, 97, 193, 257]>
+  // CHECK-DAG: memref.global "private" constant @__cheddar_q_inv : memref<4xi32> = dense<
+  // CHECK:   gpu.func @cheddar_gpu_tensor_w32_deg65536
+  // CHECK-SAME: (%[[T_OBX:[^:]*]]: memref<?x65536xi32>, %[[T_OAX:[^:]*]]: memref<?x65536xi32>, %[[T_ORX:[^:]*]]: memref<?x65536xi32>,
+  // CHECK-SAME:  %[[T_B1:[^:]*]]: memref<?x65536xi32>, %[[T_A1:[^:]*]]: memref<?x65536xi32>,
+  // CHECK-SAME:  %[[T_B2:[^:]*]]: memref<?x65536xi32>, %[[T_A2:[^:]*]]: memref<?x65536xi32>,
+  // CHECK-SAME:  %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32) kernel {
+  // CHECK:     %[[T_PRIMES:.*]] = memref.get_global @__cheddar_primes : memref<4xi32>
+  // CHECK:     %[[T_Q:.*]] = memref.load %[[T_PRIMES]][%[[T_PIDX:.*]]] : memref<4xi32>
+  // CHECK:     %[[T_QINVS:.*]] = memref.get_global @__cheddar_q_inv : memref<4xi32>
+  // CHECK:     %[[T_QINV:.*]] = memref.load %[[T_QINVS]][%[[T_PIDX]]] : memref<4xi32>
+  // CHECK:     %[[T_VB1:.*]] = memref.load %[[T_B1]]
+  // CHECK:     %[[T_VA1:.*]] = memref.load %[[T_A1]]
+  // CHECK:     %[[T_VB2:.*]] = memref.load %[[T_B2]]
+  // CHECK:     %[[T_VA2:.*]] = memref.load %[[T_A2]]
+  // CHECK:     arith.mulsi_extended %[[T_VB1]], %[[T_VB2]] : i32
+  // CHECK:     arith.mulsi_extended %[[T_VB1]], %[[T_VA2]] : i32
+  // CHECK:     arith.mulsi_extended %[[T_VA1]], %[[T_VB2]] : i32
+  // CHECK:     arith.addi %{{.*}}, %{{.*}} : i32
+  // CHECK:     arith.cmpi uge, %{{.*}}, %[[T_Q]] : i32
+  // CHECK:     arith.mulsi_extended %[[T_VA1]], %[[T_VA2]] : i32
+  // CHECK:     memref.store %{{.*}}, %[[T_OBX]]
+  // CHECK:     memref.store %{{.*}}, %[[T_OAX]]
+  // CHECK:     memref.store %{{.*}}, %[[T_ORX]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_tensor_square_w32_deg65536
+  // CHECK-SAME: (%[[TS_OBX:[^:]*]]: memref<?x65536xi32>, %[[TS_OAX:[^:]*]]: memref<?x65536xi32>, %[[TS_ORX:[^:]*]]: memref<?x65536xi32>,
+  // CHECK-SAME:  %[[TS_B:[^:]*]]: memref<?x65536xi32>, %[[TS_A:[^:]*]]: memref<?x65536xi32>,
+  // CHECK-SAME:  %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32) kernel {
+  // CHECK:     %[[TS_VB:.*]] = memref.load %[[TS_B]]
+  // CHECK:     %[[TS_VA:.*]] = memref.load %[[TS_A]]
+  // CHECK:     arith.mulsi_extended %[[TS_VB]], %[[TS_VB]] : i32
+  // CHECK:     arith.mulsi_extended %[[TS_VB]], %[[TS_VA]] : i32
+  // CHECK:     arith.addi %[[TS_BA:.*]], %[[TS_BA]] : i32
+  // CHECK:     arith.mulsi_extended %[[TS_VA]], %[[TS_VA]] : i32
+  // CHECK:     memref.store %{{.*}}, %[[TS_OBX]]
+  // CHECK:     memref.store %{{.*}}, %[[TS_OAX]]
+  // CHECK:     memref.store %{{.*}}, %[[TS_ORX]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_tensor_basic
+  // CHECK-DAG: %[[T0_POFF:.*]] = arith.constant 0 : i32
+  // CHECK-DAG: %[[T0_NUMQ:.*]] = arith.constant 3 : i32
+  // CHECK-DAG: %[[T0_AUX:.*]] = arith.constant 3 : i32
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_tensor_w32_deg65536
+  // CHECK-SAME: %[[T0_POFF]] : i32, %[[T0_NUMQ]] : i32, %[[T0_AUX]] : i32)
+  func.func @test_tensor_basic(
+      %out_bx: memref<3x65536xi32>, %out_ax: memref<3x65536xi32>,
+      %out_rx: memref<3x65536xi32>, %src1_bx: memref<3x65536xi32>,
+      %src1_ax: memref<3x65536xi32>, %src2_bx: memref<3x65536xi32>,
+      %src2_ax: memref<3x65536xi32>) {
+    cheddar_gpu.tensor ins(%src1_bx, %src1_ax, %src2_bx, %src2_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<3x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_tensor_kernel_reuse
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_tensor_w32_deg65536
+  func.func @test_tensor_kernel_reuse(
+      %out_bx: memref<2x65536xi32>, %out_ax: memref<2x65536xi32>,
+      %out_rx: memref<2x65536xi32>, %src1_bx: memref<2x65536xi32>,
+      %src1_ax: memref<2x65536xi32>, %src2_bx: memref<2x65536xi32>,
+      %src2_ax: memref<2x65536xi32>) {
+    cheddar_gpu.tensor ins(%src1_bx, %src1_ax, %src2_bx, %src2_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<2x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_tensor_square_basic
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_tensor_square_w32_deg65536
+  func.func @test_tensor_square_basic(
+      %out_bx: memref<3x65536xi32>, %out_ax: memref<3x65536xi32>,
+      %out_rx: memref<3x65536xi32>, %src_bx: memref<3x65536xi32>,
+      %src_ax: memref<3x65536xi32>) {
+    cheddar_gpu.tensor_square ins(%src_bx, %src_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<3x65536xi32>
+    return
+  }
+}
+
+// -----
+
+#params_tensor_64 = #cheddar_gpu.params<word = 64, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_tensor_64} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-DAG: memref.global "private" constant @__cheddar_primes : memref<4xi64> = dense<[17, 97, 193, 257]>
+  // CHECK-DAG: memref.global "private" constant @__cheddar_q_inv : memref<4xi64> = dense<
+  // CHECK:   gpu.func @cheddar_gpu_tensor_w64_deg65536
+  // CHECK:     arith.mulsi_extended %{{.*}}, %{{.*}} : i64
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_tensor_square_w64_deg65536
+  // CHECK:     arith.mulsi_extended %{{.*}}, %{{.*}} : i64
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_tensor_64bit
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_tensor_w64_deg65536
+  func.func @test_tensor_64bit(
+      %out_bx: memref<3x65536xi64>, %out_ax: memref<3x65536xi64>,
+      %out_rx: memref<3x65536xi64>, %src1_bx: memref<3x65536xi64>,
+      %src1_ax: memref<3x65536xi64>, %src2_bx: memref<3x65536xi64>,
+      %src2_ax: memref<3x65536xi64>) {
+    cheddar_gpu.tensor ins(%src1_bx, %src1_ax, %src2_bx, %src2_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<3x65536xi64>
+    return
+  }
+
+  // CHECK: func.func @test_tensor_square_64bit
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_tensor_square_w64_deg65536
+  func.func @test_tensor_square_64bit(
+      %out_bx: memref<3x65536xi64>, %out_ax: memref<3x65536xi64>,
+      %out_rx: memref<3x65536xi64>, %src_bx: memref<3x65536xi64>,
+      %src_ax: memref<3x65536xi64>) {
+    cheddar_gpu.tensor_square ins(%src_bx, %src_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<3x65536xi64>
     return
   }
 }

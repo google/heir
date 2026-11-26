@@ -1,5 +1,6 @@
 load("@heir//lib/Transforms:transforms.bzl", "add_heir_transforms")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 package(
     default_applicable_licenses = ["@heir//:license"],
@@ -40,4 +41,14 @@ add_heir_transforms(
     header_filename = "CheddarGPUToGPU.h.inc",
     pass_name = "CheddarGPUToGPU",
     td_file = "Passes.td",
+)
+
+cc_test(
+    name = "KernelBuildersTest",
+    srcs = ["KernelBuildersTest.cpp"],
+    deps = [
+        ":CheddarGPUToGPU",
+        "@fuzztest//fuzztest",
+        "@fuzztest//fuzztest:fuzztest_gtest_main",
+    ],
 )
