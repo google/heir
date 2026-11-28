@@ -4,9 +4,11 @@
 #include "llvm/include/llvm/Support/JSON.h"             // from @llvm-project
 #include "llvm/include/llvm/Support/raw_ostream.h"      // from @llvm-project
 #include "mlir/include/mlir/Dialect/Func/IR/FuncOps.h"  // from @llvm-project
+#include "mlir/include/mlir/IR/BuiltinAttributes.h"     // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinOps.h"            // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinTypes.h"          // from @llvm-project
 #include "mlir/include/mlir/IR/Operation.h"             // from @llvm-project
+#include "mlir/include/mlir/IR/Types.h"                 // from @llvm-project
 #include "mlir/include/mlir/Support/LogicalResult.h"    // from @llvm-project
 
 namespace mlir {
@@ -28,8 +30,13 @@ class MetadataEmitter {
   FailureOr<llvm::json::Object> emitOperation(mlir::ModuleOp op);
   FailureOr<llvm::json::Object> emitOperation(mlir::func::FuncOp op);
 
+  FailureOr<llvm::json::Object> typeAsJson(Type ty);
   FailureOr<llvm::json::Object> typeAsJson(MemRefType& ty);
   FailureOr<llvm::json::Object> typeAsJson(IntegerType& ty);
+  FailureOr<llvm::json::Object> typeAsJson(FloatType& ty);
+  FailureOr<llvm::json::Object> typeAsJson(RankedTensorType& ty);
+  llvm::json::Object interfaceAttrAsJson(DictionaryAttr attr);
+  llvm::json::Value attrAsJson(Attribute attr);
 };
 
 }  // namespace heir

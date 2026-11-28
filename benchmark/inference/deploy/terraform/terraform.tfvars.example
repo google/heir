@@ -1,0 +1,11 @@
+project_id  = "your-gcp-project-id"
+bucket_name = "your-heir-ml-ci-bucket"
+
+# Optional overrides (defaults shown):
+# region                = "us-central1"
+# schedule              = "0 2 * * 0"
+# machine_type          = "n2-standard-16"
+# create_nat            = false
+# network               = "default"
+# subnetwork            = ""
+# notification_channels = []
