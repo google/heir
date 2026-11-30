@@ -816,7 +816,7 @@ scf.yield %loaded
   DenseI32ArrayAttr,   # logP
   int64_t   # plaintextModulus
 &gt;
-</code></pre><p>This attribute represents the literal parameters for Lattigo BGV.</p><p>This is in accordance with <a href=https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.1.0/schemes/bgv#ParametersLiteral>https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.1.0/schemes/bgv#ParametersLiteral</a>
+</code></pre><p>This attribute represents the literal parameters for Lattigo BGV.</p><p>This is in accordance with <a href=https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.2.0/schemes/bgv#ParametersLiteral>https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.2.0/schemes/bgv#ParametersLiteral</a>
 where some field are not present in the current implementation.</p><p>Users must set the polynomial degree (LogN) and the coefficient modulus,
 by either setting the Q and P fields to the desired moduli chain,
 or by setting the LogQ and LogP fields to the desired moduli sizes.</p><p>Note that for Lattigo, Q/P requires []uint64, where this attribute
@@ -836,7 +836,7 @@ where some field are not present in the current implementation.</p><p>This struc
   DenseI32ArrayAttr,   # logP
   int   # logDefaultScale
 &gt;
-</code></pre><p>This attribute represents the literal parameters for Lattigo CKKS.</p><p>This is in accordance with <a href=https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.1.0/schemes/ckks#ParametersLiteral>https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.1.0/schemes/ckks#ParametersLiteral</a>
+</code></pre><p>This attribute represents the literal parameters for Lattigo CKKS.</p><p>This is in accordance with <a href=https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.2.0/schemes/ckks#ParametersLiteral>https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.2.0/schemes/ckks#ParametersLiteral</a>
 where some field are not present in the current implementation.</p><p>Users must set the polynomial degree (LogN) and the coefficient modulus,
 by either setting the Q and P fields to the desired moduli chain,
 or by setting the LogQ and LogP fields to the desired moduli sizes.</p><p>Note that for Lattigo, Q/P requires []uint64, where this attribute

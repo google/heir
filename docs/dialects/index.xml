@@ -10553,7 +10553,7 @@ DenseI32ArrayAttr, # logP
 int64_t # plaintextModulus
 &amp;gt;
 &lt;/code>&lt;/pre>&lt;p>This attribute represents the literal parameters for Lattigo BGV.&lt;/p>
-&lt;p>This is in accordance with &lt;a href="https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.1.0/schemes/bgv#ParametersLiteral">https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.1.0/schemes/bgv#ParametersLiteral&lt;/a>
+&lt;p>This is in accordance with &lt;a href="https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.2.0/schemes/bgv#ParametersLiteral">https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.2.0/schemes/bgv#ParametersLiteral&lt;/a>
 where some field are not present in the current implementation.&lt;/p>
 &lt;p>Users must set the polynomial degree (LogN) and the coefficient modulus,
 by either setting the Q and P fields to the desired moduli chain,
@@ -10646,7 +10646,7 @@ DenseI32ArrayAttr, # logP
 int # logDefaultScale
 &amp;gt;
 &lt;/code>&lt;/pre>&lt;p>This attribute represents the literal parameters for Lattigo CKKS.&lt;/p>
-&lt;p>This is in accordance with &lt;a href="https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.1.0/schemes/ckks#ParametersLiteral">https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.1.0/schemes/ckks#ParametersLiteral&lt;/a>
+&lt;p>This is in accordance with &lt;a href="https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.2.0/schemes/ckks#ParametersLiteral">https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.2.0/schemes/ckks#ParametersLiteral&lt;/a>
 where some field are not present in the current implementation.&lt;/p>
 &lt;p>Users must set the polynomial degree (LogN) and the coefficient modulus,
 by either setting the Q and P fields to the desired moduli chain,
