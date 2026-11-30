@@ -42,10 +42,6 @@ void SCIFRCkksDialect::initialize() {
 #define GET_TYPEDEF_LIST
 #include "lib/Dialect/SCIFRCkks/IR/SCIFRCkksTypes.cpp.inc"
       >();
-  addOperations<
-#define GET_OP_LIST
-#include "lib/Dialect/SCIFRCkks/IR/SCIFRCkksOps.cpp.inc"
-      >();
 }
 }  // namespace scifrckks
 }  // namespace mlir

@@ -37,10 +37,6 @@ void SCIFRBoolDialect::initialize() {
 #define GET_TYPEDEF_LIST
 #include "lib/Dialect/SCIFRBool/IR/SCIFRBoolTypes.cpp.inc"
       >();
-  addOperations<
-#define GET_OP_LIST
-#include "lib/Dialect/SCIFRBool/IR/SCIFRBoolOps.cpp.inc"
-      >();
 }
 }  // namespace scifrbool
 }  // namespace cornami
