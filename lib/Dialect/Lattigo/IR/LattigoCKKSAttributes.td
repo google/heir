@@ -15,7 +15,7 @@ def Lattigo_CKKSParametersLiteral
     let description = [{
         This attribute represents the literal parameters for Lattigo CKKS.
 
-        This is in accordance with https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.1.0/schemes/ckks#ParametersLiteral
+        This is in accordance with https://pkg.go.dev/github.com/tuneinsight/lattigo/v6@v6.2.0/schemes/ckks#ParametersLiteral
         where some field are not present in the current implementation.
 
         Users must set the polynomial degree (LogN) and the coefficient modulus,
