@@ -2,11 +2,14 @@
 
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 
 #include "lib/Analysis/Utils.h"
+#include "lib/Dialect/Kernel/IR/KernelOps.h"
 #include "lib/Dialect/Mgmt/IR/MgmtOps.h"
 #include "lib/Utils/LogArithmetic.h"
+#include "lib/Utils/MathUtils.h"
 #include "llvm/include/llvm/ADT/STLFunctionalExtras.h"     // from @llvm-project
 #include "llvm/include/llvm/ADT/TypeSwitch.h"              // from @llvm-project
 #include "llvm/include/llvm/Support/Debug.h"               // from @llvm-project
@@ -17,6 +20,7 @@
 #include "mlir/include/mlir/IR/BuiltinAttributes.h"       // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinTypeInterfaces.h"   // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinTypes.h"            // from @llvm-project
+#include "mlir/include/mlir/IR/Matchers.h"                // from @llvm-project
 #include "mlir/include/mlir/IR/Operation.h"               // from @llvm-project
 #include "mlir/include/mlir/IR/TypeUtilities.h"           // from @llvm-project
 #include "mlir/include/mlir/IR/Value.h"                   // from @llvm-project
@@ -56,6 +60,83 @@ std::optional<RangeState> computeMultiplicativeRange(Operation* op,
     rangeResult = rangeResult * rangeState.getRange();
   }
   return RangeState(rangeResult);
+}
+
+// Computes an upper bound on the L-infinity operator norm ||M||_inf of a
+// diagonal-encoded linear transform so that ||M * x||_inf <= ||M||_inf *
+// ||x||_inf.
+//
+// In diagonal form, output slot j is:
+//   y[j] = sum_k D[row(k), j] * x[(j + diagonalIndices[k]) mod n]
+// so column j of the diagonal tensor D holds the nonzeros of row j of M, and
+//   ||M||_inf = max_j sum_k |D[row(k), j]|.
+//
+// When `diagonals` is a constant DenseElementsAttr, this computes the exact
+// max column L1 norm (respecting `sourceRowIndices` if present). Otherwise it
+// falls back to the conservative bound `numDiags * range(diagonals)`.
+std::optional<Log2Arithmetic> computeLinearTransformNorm(
+    Value diagonals, ArrayRef<int64_t> diagonalIndices,
+    std::optional<ArrayRef<int64_t>> sourceRowIndices, RangeLookupFn getState) {
+  int64_t numDiags = diagonalIndices.size();
+  if (numDiags == 0) {
+    return Log2Arithmetic::of(0);
+  }
+
+  Value diagSource = diagonals;
+  if (auto initOp = diagSource.getDefiningOp<mgmt::InitOp>()) {
+    diagSource = initOp.getInput();
+  }
+
+  DenseElementsAttr denseAttr;
+  // If the linear transform's matrix is statically known, we can compute the L1
+  // norm exactly.
+  if (matchPattern(diagSource, m_Constant(&denseAttr))) {
+    ShapedType shapedType = denseAttr.getType();
+    int64_t numRows = shapedType.getDimSize(0);
+    int64_t numSlots = shapedType.getDimSize(1);
+    auto elementType = shapedType.getElementType();
+
+    // If it's a splat, we just scale by the splat value.
+    if (denseAttr.isSplat()) {
+      if (mlir::isa<FloatType>(elementType)) {
+        double val = std::fabs(
+            FloatAttr::getValueAsDouble(denseAttr.getSplatValue<APFloat>()));
+        return Log2Arithmetic::of(static_cast<double>(numDiags) * val);
+      }
+      if (mlir::isa<IntegerType>(elementType)) {
+        double val = denseAttr.getSplatValue<APInt>().abs().roundToDouble();
+        return Log2Arithmetic::of(static_cast<double>(numDiags) * val);
+      }
+      return std::nullopt;
+    }
+
+    // Otherwise, flatten the matrix and compute the norm.
+    SmallVector<double> values;
+    values.reserve(numRows * numSlots);
+    if (mlir::isa<FloatType>(elementType)) {
+      for (const APFloat& value : denseAttr.getValues<APFloat>()) {
+        values.push_back(FloatAttr::getValueAsDouble(value));
+      }
+    } else if (mlir::isa<IntegerType>(elementType)) {
+      for (const APInt& value : denseAttr.getValues<APInt>()) {
+        values.push_back(value.abs().roundToDouble());
+      }
+    } else {
+      return std::nullopt;
+    }
+
+    return Log2Arithmetic::of(
+        diagonalMatrixInfNorm(values, numRows, numSlots, sourceRowIndices));
+  }
+
+  // If the values in the matrix are dynamic, the best we can do is use the
+  // lattice estimate of its range and multiply by the number of diagonals.
+  const auto& diagsState = getState(diagonals);
+  if (!diagsState.isInitialized()) {
+    return std::nullopt;
+  }
+  return Log2Arithmetic::of(static_cast<double>(numDiags)) *
+         diagsState.getRange();
 }
 
 std::optional<RangeState> computeRange(arith::AddFOp op,
@@ -135,6 +216,58 @@ std::optional<RangeState> computeRange(arith::ConstantOp op,
   return RangeState(range.value());
 }
 
+std::optional<RangeState> computeRange(kernel::EvalChebyshevOp op,
+                                       RangeLookupFn getState) {
+  SmallVector<double> coeffs;
+  coeffs.reserve(op.getCoefficients().size());
+  for (Attribute attr : op.getCoefficients()) {
+    if (auto floatAttr = mlir::dyn_cast<FloatAttr>(attr)) {
+      coeffs.push_back(floatAttr.getValueAsDouble());
+    } else if (auto intAttr = mlir::dyn_cast<IntegerAttr>(attr)) {
+      coeffs.push_back(intAttr.getValue().signedRoundToDouble());
+    } else {
+      return std::nullopt;
+    }
+  }
+  return RangeState(Log2Arithmetic::of(chebyshevRangeBound(coeffs)));
+}
+
+std::optional<RangeState> computeRange(kernel::LinearTransformOp op,
+                                       RangeLookupFn getState) {
+  const auto& inputState = getState(op.getInput());
+  if (!inputState.isInitialized()) {
+    return std::nullopt;
+  }
+  std::optional<Log2Arithmetic> matrixNorm =
+      computeLinearTransformNorm(op.getDiagonals(), op.getDiagonalIndices(),
+                                 op.getSourceRowIndices(), getState);
+  if (!matrixNorm.has_value()) {
+    return std::nullopt;
+  }
+  return RangeState(inputState.getRange() * matrixNorm.value());
+}
+
+std::optional<RangeState> computeRange(kernel::PrepareLinearTransformOp op,
+                                       RangeLookupFn getState) {
+  std::optional<Log2Arithmetic> matrixNorm =
+      computeLinearTransformNorm(op.getDiagonals(), op.getDiagonalIndices(),
+                                 op.getSourceRowIndices(), getState);
+  if (!matrixNorm.has_value()) {
+    return std::nullopt;
+  }
+  return RangeState(matrixNorm.value());
+}
+
+std::optional<RangeState> computeRange(kernel::ApplyLinearTransformOp op,
+                                       RangeLookupFn getState) {
+  const auto& inputState = getState(op.getInput());
+  const auto& preparedState = getState(op.getPrepared());
+  if (!inputState.isInitialized() || !preparedState.isInitialized()) {
+    return std::nullopt;
+  }
+  return RangeState(inputState.getRange() * preparedState.getRange());
+}
+
 std::optional<RangeState> computeRange(mgmt::InitOp op,
                                        RangeLookupFn getState) {
   const auto& inputState = getState(op.getInput());
@@ -195,10 +328,13 @@ LogicalResult RangeAnalysis::visitOperation(
   std::optional<RangeState> resultState =
       llvm::TypeSwitch<Operation*, std::optional<RangeState>>(op)
           .Case<arith::AddFOp, arith::AddIOp, arith::SubFOp, arith::SubIOp,
-                arith::MulFOp, arith::MulIOp, arith::ConstantOp, mgmt::InitOp,
-                tensor::InsertOp>([&](auto concreteOp) {
-            return computeRange(concreteOp, getState);
-          })
+                arith::MulFOp, arith::MulIOp, arith::ConstantOp,
+                kernel::EvalChebyshevOp, kernel::LinearTransformOp,
+                kernel::PrepareLinearTransformOp,
+                kernel::ApplyLinearTransformOp, mgmt::InitOp, tensor::InsertOp>(
+              [&](auto concreteOp) {
+                return computeRange(concreteOp, getState);
+              })
           .Default([&](Operation* defaultOp) {
             return computeRange(defaultOp, getState);
           });
