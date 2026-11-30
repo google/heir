@@ -39,6 +39,18 @@ LogicalResult MulPlainOp::verify() { return lwe::verifyMulPlainOp(this); }
 
 LogicalResult RotateOp::verify() { return lwe::verifyRotateOp(this); }
 
+LogicalResult ConjugateOp::verify() {
+  auto x = lwe::getCtTy(getInput());
+  if (x.getCiphertextSpace().getSize() != 2) {
+    return emitOpError() << "x.dim == 2 does not hold";
+  }
+  auto out = lwe::getCtTy(getOutput());
+  if (out.getCiphertextSpace().getSize() != 2) {
+    return emitOpError() << "output.dim == 2 does not hold";
+  }
+  return success();
+}
+
 LogicalResult RelinearizeOp::verify() {
   // verify that the key-switch keys have the expected basis
   // eventually, this should be moved into verifyRelinearizeOp, but

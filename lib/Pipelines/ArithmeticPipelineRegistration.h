@@ -267,8 +267,77 @@ void linalgPreprocessingBuilder(OpPassManager& manager);
 // Lowers CKKS to the polynomial arithmetic
 void ckksToPolynomialPipelineBuilder(OpPassManager& pm);
 
+struct SchemeToCeriumGPUOptions
+    : public PassPipelineOptions<SchemeToCeriumGPUOptions> {
+  PassOptions::ListOption<int64_t> auxPrimes{
+      *this, "aux-primes",
+      llvm::cl::desc(
+          "Optional 28-bit auxiliary primes appended to #cerium_gpu.params")};
+  PassOptions::Option<std::string> digitPolicy{
+      *this, "digit-policy",
+      llvm::cl::desc(
+          "Digit decomposition / GPU partitioning policy recorded in "
+          "#cerium_gpu.params"),
+      llvm::cl::init("cerium_28b_1gpu")};
+  PassOptions::Option<bool> emitPtxCacheHints{
+      *this, "emit-ptx-cache-hints",
+      llvm::cl::desc(
+          "Emit llvm.inline_asm PTX cache-streaming load/store hints matching "
+          "Cerium fhe_mem.cuh"),
+      llvm::cl::init(false)};
+  PassOptions::Option<bool> behzBConv{
+      *this, "behz-bconv",
+      llvm::cl::desc(
+          "Use BEHZ pre-scaling in BConv kernels to bound CRT overflow"),
+      llvm::cl::init(true)};
+  PassOptions::Option<bool> ceriumCompatAbi{
+      *this, "cerium-compat-abi",
+      llvm::cl::desc("Emit Cerium's uint32_t** pointer-table kernel ABI "
+                     "instead of contiguous bare-ptr ABI"),
+      llvm::cl::init(false)};
+  PassOptions::Option<unsigned> blockSize{
+      *this, "block-size",
+      llvm::cl::desc("Maximum number of operations in a horizontal fusion "
+                     "window"),
+      llvm::cl::init(1024)};
+  PassOptions::Option<unsigned> maxInstructions{
+      *this, "max-instructions",
+      llvm::cl::desc("Maximum weighted scalar cost per fused_kernel"),
+      llvm::cl::init(1000)};
+  PassOptions::Option<unsigned> maxLiveValues{
+      *this, "max-live-values",
+      llvm::cl::desc("Maximum peak live 32-bit values per fused_kernel"),
+      llvm::cl::init(40)};
+  PassOptions::Option<unsigned> maxOperands{
+      *this, "max-operands",
+      llvm::cl::desc("Maximum unique inputs plus outputs per fused_kernel"),
+      llvm::cl::init(32)};
+  PassOptions::Option<unsigned> maxBatchOps{
+      *this, "max-batch-ops",
+      llvm::cl::desc("Maximum number of operations combined into a single "
+                     "gridDim.y batched launch"),
+      llvm::cl::init(32)};
+  PassOptions::Option<uint64_t> maxLiveBytes{
+      *this, "max-live-bytes",
+      llvm::cl::desc("Maximum horizontal working-set live tensor bytes"),
+      llvm::cl::init(512ULL * 1024 * 1024)};
+  PassOptions::Option<bool> externalWorkspaceArena{
+      *this, "external-workspace-arena",
+      llvm::cl::desc("Pack temporary buffers into a caller-supplied arg0 "
+                     "workspace slice across call boundaries"),
+      llvm::cl::init(true)};
+  PassOptions::Option<bool> asyncStream{
+      *this, "async-stream",
+      llvm::cl::desc("Thread a single !gpu.async.token loaded from "
+                     "@__cerium_active_stream through all gpu.launch_func ops"),
+      llvm::cl::init(true)};
+};
+
 void torchLinalgToCkksBuilder(OpPassManager& manager,
                               const MlirToRLWEPipelineOptions& options);
+
+void schemeToCeriumGPUPipelineBuilder(OpPassManager& pm,
+                                      const SchemeToCeriumGPUOptions& options);
 
 }  // namespace mlir::heir
 

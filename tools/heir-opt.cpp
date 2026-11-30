@@ -15,8 +15,14 @@
 #include "lib/Dialect/CGGI/Conversions/CGGIToTfheRustBool/CGGIToTfheRustBool.h"
 #include "lib/Dialect/CGGI/IR/CGGIDialect.h"
 #include "lib/Dialect/CGGI/Transforms/Passes.h"
+#include "lib/Dialect/CKKS/Conversions/CKKSToCeriumGPU/CKKSToCeriumGPU.h"
 #include "lib/Dialect/CKKS/IR/CKKSDialect.h"
 #include "lib/Dialect/CKKS/Transforms/Passes.h"
+#include "lib/Dialect/CeriumGPU/Conversions/CeriumGPUToGPU/CeriumGPUToGPU.h"
+#include "lib/Dialect/CeriumGPU/IR/CeriumGPUDialect.h"
+#include "lib/Dialect/CeriumGPU/Transforms/BufferizableOpInterfaceImpl.h"
+#include "lib/Dialect/CeriumGPU/Transforms/CeriumGPUBufferize.h"
+#include "lib/Dialect/CeriumGPU/Transforms/Passes.h"
 #include "lib/Dialect/Cheddar/IR/CheddarDialect.h"
 #include "lib/Dialect/Cheddar/Transforms/BufferizableOpInterfaceImpl.h"
 #include "lib/Dialect/Cheddar/Transforms/CheddarBufferize.h"
@@ -268,6 +274,7 @@ int main(int argc, char** argv) {
   registry.insert<bgv::BGVDialect>();
   registry.insert<ckks::CKKSDialect>();
   registry.insert<cggi::CGGIDialect>();
+  registry.insert<cerium_gpu::CeriumGPUDialect>();
   registry.insert<cheddar::CheddarDialect>();
   registry.insert<cheddar_gpu::CheddarGPUDialect>();
   registry.insert<comb::CombDialect>();
@@ -406,6 +413,13 @@ int main(int argc, char** argv) {
   cggi::registerCGGIPasses();
   debug::registerDebugPasses();
   ckks::registerCKKSPasses();
+  PassPipelineRegistration<cerium_gpu::CeriumGPUBufferizeOptions>(
+      "cerium-gpu-bufferize",
+      "Bufferize cerium_gpu programs into out-params and static arena",
+      [](OpPassManager& pm, const cerium_gpu::CeriumGPUBufferizeOptions& opts) {
+        cerium_gpu::buildCeriumGPUBufferizationPipeline(pm, opts);
+      });
+  cerium_gpu::registerCeriumGPUPasses();
   PassPipelineRegistration<>(
       "cheddar-bufferize",
       "Bufferize cheddar programs into out-params with One-Shot Bufferize",
@@ -509,6 +523,8 @@ int main(int argc, char** argv) {
 
   // Dialect conversion passes in HEIR
   bgv::registerBGVToLWEPasses();
+  ckks::registerCKKSToCeriumGPUPasses();
+  cerium_gpu::registerCeriumGPUToGPUPasses();
   cheddar_gpu::registerCheddarGPUToGPUPasses();
   lwe::registerLWEToJaxiteWordPasses();
   lwe::registerLWEToLattigoPasses();
@@ -550,6 +566,7 @@ int main(int argc, char** argv) {
   lattigo::registerBufferizableOpInterfaceExternalModels(registry);
   cheddar::registerBufferizableOpInterfaceExternalModels(registry);
   cheddar_gpu::registerBufferizableOpInterfaceExternalModels(registry);
+  cerium_gpu::registerBufferizableOpInterfaceExternalModels(registry);
   preprocessing::registerBufferizableOpInterfaceExternalModels(registry);
   registerIncreasesMulDepthOpInterface(registry);
   registerLayoutConversionHoistableInterface(registry);
@@ -622,6 +639,11 @@ int main(int argc, char** argv) {
       "scheme-to-openfhe",
       "Convert code expressed at FHE scheme level to OpenFHE C++ code.",
       toOpenFhePipelineBuilder());
+
+  PassPipelineRegistration<mlir::heir::SchemeToCeriumGPUOptions>(
+      "scheme-to-cerium-gpu",
+      "Lower CKKS scheme MLIR end-to-end through CeriumGPU to GPU kernels.",
+      schemeToCeriumGPUPipelineBuilder);
 
   PassPipelineRegistration<mlir::heir::BackendOptions>(
       "scheme-to-lattigo",

@@ -14,10 +14,17 @@ _MLIR_OPT = "@llvm-project//mlir:mlir-opt"
 def _mlir_opt_gpu_impl(ctx):
     generated_file = ctx.outputs.generated_filename
     args = ctx.actions.args()
-    pipeline_flag = "-gpu-lower-to-nvvm-pipeline=cubin-chip=%s cubin-format=%s" % (
-        ctx.attr.chip,
-        ctx.attr.format,
-    )
+    pipeline_opts = [
+        "cubin-chip=%s" % ctx.attr.chip,
+        "cubin-format=%s" % ctx.attr.format,
+    ]
+    if ctx.attr.opt_level >= 0:
+        pipeline_opts.append("opt-level=%d" % ctx.attr.opt_level)
+    if ctx.attr.cubin_features:
+        pipeline_opts.append("cubin-features=%s" % ctx.attr.cubin_features)
+    if ctx.attr.kernel_bare_ptr_calling_convention:
+        pipeline_opts.append("kernel-bare-ptr-calling-convention=1")
+    pipeline_flag = "-gpu-lower-to-nvvm-pipeline=" + " ".join(pipeline_opts)
     args.add(pipeline_flag)
     args.add_all(ctx.attr.pass_flags)
     args.add_all(["-o", generated_file.path])
@@ -57,9 +64,21 @@ mlir_opt_gpu = rule(
             default = "sm_90",
         ),
         "format": attr.string(
-            doc = "The cubin compilation format, e.g. isa or fatbin.",
+            doc = "The cubin compilation format, e.g. isa, bin, fatbin, llvm, or offloading.",
             default = "isa",
-            values = ["isa", "bin", "fatbin"],
+            values = ["isa", "bin", "fatbin", "llvm", "offloading"],
+        ),
+        "opt_level": attr.int(
+            doc = "Optional NVVM optimization level (e.g. 3); negative omits the option.",
+            default = -1,
+        ),
+        "cubin_features": attr.string(
+            doc = "Optional NVVM target features (e.g. +ptx80); empty omits the option.",
+            default = "",
+        ),
+        "kernel_bare_ptr_calling_convention": attr.bool(
+            doc = "Whether to enable bare-pointer calling convention for device kernels.",
+            default = False,
         ),
         "data": attr.label_list(
             doc = "Additional data/tool dependencies for mlir-opt.",

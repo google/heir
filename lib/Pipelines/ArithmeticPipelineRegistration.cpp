@@ -4,8 +4,11 @@
 #include <string>
 
 #include "lib/Dialect/BGV/Conversions/BGVToLWE/BGVToLWE.h"
+#include "lib/Dialect/CKKS/Conversions/CKKSToCeriumGPU/CKKSToCeriumGPU.h"
 #include "lib/Dialect/CKKS/Transforms/CKKSToLWE.h"
 #include "lib/Dialect/CKKS/Transforms/DecomposeRelinearize.h"
+#include "lib/Dialect/CeriumGPU/Conversions/CeriumGPUToGPU/CeriumGPUToGPU.h"
+#include "lib/Dialect/CeriumGPU/Transforms/Passes.h"
 #include "lib/Dialect/Debug/Transforms/ValidateNames.h"
 #include "lib/Dialect/Kernel/Transforms/PrepareLinearTransforms.h"
 #include "lib/Dialect/LWE/Conversions/LWEToLattigo/LWEToLattigo.h"
@@ -771,6 +774,68 @@ void torchLinalgToCkksBuilder(OpPassManager& manager,
 
   mlirToRLWEPipelineBuilder(mlir::heir::RLWEScheme::ckksScheme)(manager,
                                                                 suboptions);
+}
+
+void schemeToCeriumGPUPipelineBuilder(OpPassManager& pm,
+                                      const SchemeToCeriumGPUOptions& options) {
+  ckks::CKKSToCeriumGPUOptions ckksOpts;
+  ckksOpts.auxPrimes.assign(options.auxPrimes.begin(), options.auxPrimes.end());
+  ckksOpts.digitPolicy = options.digitPolicy;
+  pm.addPass(ckks::createCKKSToCeriumGPU(ckksOpts));
+
+  pm.addPass(cerium_gpu::createFuseHighLevel());
+  pm.addPass(cerium_gpu::createExpandBootstrap());
+  pm.addPass(cerium_gpu::createExpandKeySwitch());
+  pm.addPass(cerium_gpu::createExpandModSwitch());
+  // Do NOT run CSE before OneShotBufferize: tensor.empty is Pure, so CSE
+  // merges thousands of independent DPS outs(%empty) operands into a handful
+  // of shared tensor.empty() values, causing O(uses^2) RaW alias conflict
+  // checks in OneShotAnalysis (EmptyTensorEliminationPass / OneShotBufferize).
+  // buildCeriumGPUBufferizationPipeline runs CSE + Canonicalizer immediately
+  // after OneShotBufferize.
+  pm.addPass(createCanonicalizerPass());
+
+  cerium_gpu::VerticalFuseOptions vFuseOpts;
+  vFuseOpts.maxInstructions = options.maxInstructions;
+  vFuseOpts.maxLiveValues = options.maxLiveValues;
+  vFuseOpts.maxOperands = options.maxOperands;
+  pm.addPass(cerium_gpu::createVerticalFuse(vFuseOpts));
+
+  cerium_gpu::HorizontalFuseOptions preVerticalHFuseOpts;
+  preVerticalHFuseOpts.blockSize = options.blockSize;
+  preVerticalHFuseOpts.maxInstructions = options.maxInstructions;
+  preVerticalHFuseOpts.maxLiveValues = options.maxLiveValues;
+  preVerticalHFuseOpts.maxOperands = options.maxOperands;
+  preVerticalHFuseOpts.maxLiveBytes = options.maxLiveBytes;
+  preVerticalHFuseOpts.crossBlock = false;
+  pm.addPass(cerium_gpu::createHorizontalFuse(preVerticalHFuseOpts));
+
+  pm.addPass(cerium_gpu::createVerticalFuse(vFuseOpts));
+
+  pm.addPass(cerium_gpu::createLazyBarrett());
+
+  cerium_gpu::HorizontalFuseOptions postVerticalHFuseOpts;
+  postVerticalHFuseOpts.blockSize = options.blockSize;
+  postVerticalHFuseOpts.maxInstructions = options.maxInstructions;
+  postVerticalHFuseOpts.maxLiveValues = options.maxLiveValues;
+  postVerticalHFuseOpts.maxOperands = options.maxOperands;
+  postVerticalHFuseOpts.maxBatchOps = options.maxBatchOps;
+  postVerticalHFuseOpts.maxLiveBytes = options.maxLiveBytes;
+  postVerticalHFuseOpts.crossBlock = true;
+  pm.addPass(cerium_gpu::createHorizontalFuse(postVerticalHFuseOpts));
+  cerium_gpu::CeriumGPUBufferizeOptions bufOpts;
+  bufOpts.externalWorkspaceArena = options.externalWorkspaceArena;
+  cerium_gpu::buildCeriumGPUBufferizationPipeline(pm, bufOpts);
+
+  cerium_gpu::CeriumGPUToGPUOptions gpuOpts;
+  gpuOpts.ceriumCompatAbi = options.ceriumCompatAbi;
+  gpuOpts.emitPtxCacheHints =
+      options.emitPtxCacheHints ||
+      (options.ceriumCompatAbi &&
+       options.emitPtxCacheHints.getNumOccurrences() == 0);
+  gpuOpts.behzBConv = options.behzBConv;
+  gpuOpts.asyncStream = options.asyncStream;
+  pm.addPass(cerium_gpu::createCeriumGPUToGPU(gpuOpts));
 }
 
 }  // namespace mlir::heir

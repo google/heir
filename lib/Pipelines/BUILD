@@ -85,8 +85,11 @@ cc_library(
     deps = [
         ":PipelineRegistration",
         "@heir//lib/Dialect/BGV/Conversions/BGVToLWE",
+        "@heir//lib/Dialect/CKKS/Conversions/CKKSToCeriumGPU",
         "@heir//lib/Dialect/CKKS/Transforms:CKKSToLWE",
         "@heir//lib/Dialect/CKKS/Transforms:DecomposeRelinearize",
+        "@heir//lib/Dialect/CeriumGPU/Conversions/CeriumGPUToGPU",
+        "@heir//lib/Dialect/CeriumGPU/Transforms",
         "@heir//lib/Dialect/Debug/Transforms:ValidateNames",
         "@heir//lib/Dialect/Kernel/Transforms:PrepareLinearTransforms",
         "@heir//lib/Dialect/LWE/Conversions/LWEToLattigo",
