@@ -26,7 +26,7 @@ func.func @non_speculative_code(%inp: !secret.secret<i16>, %divisor: !secret.sec
     %zero = arith.constant 0 : i16
     %secret_cond = arith.cmpi eq, %zero, %secret_divisor : i16
     %1 = scf.if %secret_cond -> (i16) {
-      // expected-error@below {{Cannot convert scf.if to arith.select, as it contains code that cannot be safely hoisted:}}
+      // expected-error@below @times(2) {{Cannot convert scf.if to arith.select, as it contains code that cannot be safely hoisted:}}
       %2 = arith.divui %secret_inp, %secret_divisor : i16 // non-pure
       scf.yield %2 : i16
     } else {

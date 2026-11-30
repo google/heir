@@ -87,7 +87,7 @@ func.func @test_hoist_if_in_for(%arg0: !secret.secret<tensor<1x1024xf32>>, %cond
 
 // CHECK: @test_hoist_inconsistent
 func.func @test_hoist_inconsistent(%arg0: tensor<1x1024xf32>, %cond: i1) -> tensor<1x1024xf32> {
-  // expected-warning @+1 {{Inconsistent mgmt attributes for result 0}}
+  // expected-warning @+1 @times(10) {{Inconsistent mgmt attributes for result 0}}
   %1 = scf.if %cond -> (tensor<1x1024xf32>) {
     %res = arith.addf %arg0, %arg0 {mgmt.mgmt = #mgmt} : tensor<1x1024xf32>
     scf.yield %res : tensor<1x1024xf32>
