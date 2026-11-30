@@ -128,6 +128,30 @@ def CKKS_NegateOp : CKKS_Op<"negate", [ElementwiseMappable, SameOperandsAndResul
   let assemblyFormat = "operands attr-dict `:` qualified(type($output))" ;
 }
 
+def CKKS_ConjugateOp : CKKS_Op<"conjugate", [
+  ElementwiseMappable,
+  SameOperandsAndResultType,
+  Involution,
+  HasCiphertextSpaceSize<["input"], 2>
+]> {
+  let summary = "Complex conjugate the slots of a CKKS ciphertext.";
+  let description = [{
+    Applies the Galois automorphism `X -> X^(-1) mod (X^N + 1)` (index `2N - 1`)
+    followed by key-switching to replace each encoded complex slot value `z_j`
+    with its complex conjugate `conj(z_j)`.
+  }];
+
+  let arguments = (ins
+    LWECiphertextLike:$input
+  );
+
+  let results = (outs
+    LWECiphertextLike:$output
+  );
+
+  let assemblyFormat = "operands attr-dict `:` qualified(type($output))" ;
+}
+
 def CKKS_RelinearizeOp : CKKS_Op<"relinearize", [
   InferTypeOpAdaptor,
   DeclareOpInterfaceMethods<ElementwiseByOperandOpInterface>
