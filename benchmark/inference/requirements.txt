@@ -1,0 +1,23 @@
+# Python ML dependencies required for Phase 2 (export) on Linux.
+#
+# Phases 1, 3, 4, 5, and the CLI (`fetch`, `compile`, `diagnose`, `site`,
+# `cli`) use only the Python standard library.
+#
+# Install `torch-mlir` and matching CPU PyTorch nightlies first (matching
+# `.github/workflows/torch_mlir_coverage.yml`):
+#
+#   pip install --pre torch-mlir torchvision \
+#     --extra-index-url https://download.pytorch.org/whl/nightly/cpu \
+#     -f https://github.com/llvm/torch-mlir-release/releases/expanded_assets/dev-wheels
+#
+# Then install the remaining export dependencies from this file (do NOT pass
+# `--upgrade` here, so `pip` keeps the nightly `torch`/`torchvision` wheels):
+#
+#   pip install -r benchmark/inference/requirements.txt
+
+torch
+torchvision
+transformers
+safetensors
+pillow
+pyarrow

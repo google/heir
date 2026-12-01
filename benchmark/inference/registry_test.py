@@ -1,0 +1,79 @@
+"""Unit tests for the inference benchmark model registry."""
+
+import pathlib
+import tempfile
+
+from absl.testing import absltest
+from benchmark.inference import registry
+from benchmark.inference import test_helpers
+
+REV = 'a' * 40
+
+
+class RegistryTest(absltest.TestCase):
+
+  def test_default_models_toml_loads_and_validates(self):
+    reg = registry.load_registry()
+    self.assertEqual(reg.schema_version, 1)
+    self.assertIn('vit_tiny_mnist', reg.models)
+    self.assertIn('ckks_lattigo', reg.pipelines)
+    self.assertIn('mnist_test', reg.datasets)
+
+  def test_load_registry_from_file_and_helpers(self):
+    with tempfile.TemporaryDirectory() as td:
+      p = pathlib.Path(td) / 'models.toml'
+      expected = test_helpers.make_registry(p)
+      loaded = registry.load_registry(p)
+      self.assertEqual(set(loaded.models), set(expected.models))
+    self.assertTrue(registry.is_valid_id('vit_tiny_1'))
+    self.assertFalse(registry.is_valid_id('Bad-Id'))
+    self.assertTrue(registry.is_safe_relative_path('dir/model.safetensors'))
+    for bad in ('', '/abs.json', '../x.json', 'a\\b.json', 'a//b.json'):
+      self.assertFalse(registry.is_safe_relative_path(bad))
+
+  def test_invalid_registries_rejected(self):
+    base = f"""schema_version = 1
+[pipelines.p1]
+description = "p"
+run = "none"
+[[pipelines.p1.steps]]
+tool = "heir-opt"
+flags = ["--secretize"]
+[datasets.ds1]
+source = "huggingface"
+repo = "org/ds"
+revision = "{REV}"
+split = "test"
+files = ["data.parquet"]
+input_column = "x"
+label_column = "y"
+license = "mit"
+[models.m1]
+source = "huggingface"
+repo = "org/m"
+revision = "{REV}"
+files = ["config.json", "model.safetensors"]
+task = "image-classification"
+license = "mit"
+dataset = "ds1"
+pipelines = ["p1"]
+"""
+    bad_cases = [
+        base.replace(f'revision = "{REV}"', 'revision = "main"', 1),
+        base.replace(f'revision = "{REV}"', f'revision = "{"A" * 40}"', 1),
+        base.replace('"model.safetensors"', '"model.bin"'),
+        base.replace('"model.safetensors"', '"weights.txt"'),
+        base.replace('"data.parquet"', '"data.csv"'),
+        base.replace('"config.json"', '"../secret.json"'),
+        base.replace('dataset = "ds1"', 'dataset = "missing"'),
+        base.replace('pipelines = ["p1"]', 'pipelines = ["missing"]'),
+        base + 'extra_top_key = 1\n',
+        'not valid toml ====',
+    ]
+    for doc in bad_cases:
+      with self.assertRaises(registry.RegistryError):
+        registry.parse_registry(doc)
+
+
+if __name__ == '__main__':
+  absltest.main()

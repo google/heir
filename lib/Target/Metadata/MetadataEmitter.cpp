@@ -1,7 +1,12 @@
 #include "lib/Target/Metadata/MetadataEmitter.h"
 
+#include <cstdint>
+#include <string>
 #include <utility>
 
+#include "lib/Dialect/ModuleAttributes.h"
+#include "lib/Dialect/Secret/IR/SecretDialect.h"
+#include "lib/Dialect/Secret/IR/SecretTypes.h"
 #include "llvm/include/llvm/ADT/TypeSwitch.h"          // from @llvm-project
 #include "llvm/include/llvm/Support/FormatVariadic.h"  // from @llvm-project
 #include "llvm/include/llvm/Support/JSON.h"            // from @llvm-project
@@ -11,6 +16,8 @@
 #include "mlir/include/mlir/Dialect/Func/IR/FuncOps.h"   // from @llvm-project
 #include "mlir/include/mlir/Dialect/MemRef/IR/MemRef.h"  // from @llvm-project
 #include "mlir/include/mlir/Dialect/SCF/IR/SCF.h"        // from @llvm-project
+#include "mlir/include/mlir/Dialect/Tensor/IR/Tensor.h"  // from @llvm-project
+#include "mlir/include/mlir/IR/Attributes.h"             // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinAttributes.h"      // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinOps.h"             // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinTypes.h"           // from @llvm-project
@@ -18,6 +25,7 @@
 #include "mlir/include/mlir/IR/DialectRegistry.h"        // from @llvm-project
 #include "mlir/include/mlir/IR/Types.h"                  // from @llvm-project
 #include "mlir/include/mlir/IR/Visitors.h"               // from @llvm-project
+#include "mlir/include/mlir/Support/LLVM.h"              // from @llvm-project
 #include "mlir/include/mlir/Support/LogicalResult.h"     // from @llvm-project
 #include "mlir/include/mlir/Tools/mlir-translate/Translation.h"  // from @llvm-project
 
@@ -98,9 +106,11 @@ void registerMetadataEmitter() {
         return emitMetadata(op, output);
       },
       [](mlir::DialectRegistry& registry) {
-        registry.insert<mlir::arith::ArithDialect, mlir::func::FuncDialect,
-                        mlir::memref::MemRefDialect,
-                        mlir::affine::AffineDialect, mlir::scf::SCFDialect>();
+        registry
+            .insert<mlir::arith::ArithDialect, mlir::func::FuncDialect,
+                    mlir::memref::MemRefDialect, mlir::affine::AffineDialect,
+                    mlir::scf::SCFDialect, mlir::tensor::TensorDialect,
+                    mlir::heir::secret::SecretDialect>();
       });
 }
 
@@ -145,6 +155,13 @@ FailureOr<llvm::json::Object> MetadataEmitter::emitOperation(
   return std::move(metadata);
 }
 
+FailureOr<llvm::json::Object> MetadataEmitter::typeAsJson(Type ty) {
+  return llvm::TypeSwitch<Type, FailureOr<llvm::json::Object>>(ty)
+      .Case<IntegerType, FloatType, MemRefType, RankedTensorType>(
+          [&](auto t) { return typeAsJson(t); })
+      .Default([&](Type) { return failure(); });
+}
+
 FailureOr<llvm::json::Object> MetadataEmitter::typeAsJson(IntegerType& ty) {
   llvm::json::Object output{
       {"integer", llvm::json::Object{{"width", ty.getWidth()},
@@ -153,12 +170,15 @@ FailureOr<llvm::json::Object> MetadataEmitter::typeAsJson(IntegerType& ty) {
   return std::move(output);
 }
 
-FailureOr<llvm::json::Object> MetadataEmitter::typeAsJson(MemRefType& ty) {
-  auto elementType =
-      llvm::TypeSwitch<Type, FailureOr<llvm::json::Object>>(ty.getElementType())
-          .Case<IntegerType, MemRefType>([&](auto t) { return typeAsJson(t); })
-          .Default([&](Type) { return failure(); });
+FailureOr<llvm::json::Object> MetadataEmitter::typeAsJson(FloatType& ty) {
+  llvm::json::Object output{
+      {"float", llvm::json::Object{{"width", ty.getWidth()}}},
+  };
+  return std::move(output);
+}
 
+FailureOr<llvm::json::Object> MetadataEmitter::typeAsJson(MemRefType& ty) {
+  auto elementType = typeAsJson(ty.getElementType());
   if (failed(elementType)) {
     return failure();
   }
@@ -171,42 +191,114 @@ FailureOr<llvm::json::Object> MetadataEmitter::typeAsJson(MemRefType& ty) {
   return std::move(output);
 }
 
+FailureOr<llvm::json::Object> MetadataEmitter::typeAsJson(
+    RankedTensorType& ty) {
+  auto elementType = typeAsJson(ty.getElementType());
+  if (failed(elementType)) {
+    return failure();
+  }
+
+  llvm::json::Object output{
+      {"tensor",
+       llvm::json::Object{{"shape", llvm::json::Array{ty.getShape()}},
+                          {"element_type", std::move(elementType.value())}}},
+  };
+  return std::move(output);
+}
+
+llvm::json::Value MetadataEmitter::attrAsJson(Attribute attr) {
+  if (auto strAttr = dyn_cast<StringAttr>(attr)) {
+    return llvm::json::Value(strAttr.getValue());
+  }
+  if (auto boolAttr = dyn_cast<BoolAttr>(attr)) {
+    return llvm::json::Value(boolAttr.getValue());
+  }
+  if (auto intAttr = dyn_cast<IntegerAttr>(attr)) {
+    return llvm::json::Value(intAttr.getValue().getSExtValue());
+  }
+  if (auto denseI64Attr = dyn_cast<DenseI64ArrayAttr>(attr)) {
+    llvm::json::Array arr;
+    for (int64_t val : denseI64Attr.asArrayRef()) {
+      arr.push_back(val);
+    }
+    return arr;
+  }
+  if (auto typeAttr = dyn_cast<TypeAttr>(attr)) {
+    Type innerType = typeAttr.getValue();
+    if (auto secretTy = dyn_cast<secret::SecretType>(innerType)) {
+      innerType = secretTy.getValueType();
+    }
+    auto typeJson = typeAsJson(innerType);
+    if (succeeded(typeJson)) {
+      return std::move(typeJson.value());
+    }
+    std::string str;
+    llvm::raw_string_ostream os(str);
+    typeAttr.getValue().print(os);
+    return str;
+  }
+  if (auto arrayAttr = dyn_cast<ArrayAttr>(attr)) {
+    llvm::json::Array arr;
+    for (Attribute elem : arrayAttr) {
+      arr.push_back(attrAsJson(elem));
+    }
+    return arr;
+  }
+  if (auto dictAttr = dyn_cast<DictionaryAttr>(attr)) {
+    return interfaceAttrAsJson(dictAttr);
+  }
+  std::string str;
+  llvm::raw_string_ostream os(str);
+  attr.print(os);
+  return str;
+}
+
+llvm::json::Object MetadataEmitter::interfaceAttrAsJson(DictionaryAttr attr) {
+  llvm::json::Object obj;
+  for (NamedAttribute namedAttr : attr) {
+    obj[namedAttr.getName().getValue()] = attrAsJson(namedAttr.getValue());
+  }
+  return obj;
+}
+
 FailureOr<llvm::json::Object> MetadataEmitter::emitOperation(FuncOp funcOp) {
   llvm::json::Array arguments;
   for (auto arg : funcOp.getArguments()) {
     Type type = arg.getType();
-    auto result = llvm::TypeSwitch<Type&, FailureOr<llvm::json::Object>>(type)
-                      .Case<IntegerType, MemRefType>(
-                          [&](auto ty) { return typeAsJson(ty); })
-                      .Default([&](Type&) { return failure(); });
+    bool isSecret = false;
+    if (auto secretTy = dyn_cast<secret::SecretType>(type)) {
+      type = secretTy.getValueType();
+      isSecret = true;
+    }
+    if (funcOp.getArgAttr(arg.getArgNumber(),
+                          secret::SecretDialect::kArgSecretAttrName)) {
+      isSecret = true;
+    }
+    auto result = typeAsJson(type);
 
     if (failed(result)) {
       funcOp.emitOpError(
-          llvm::formatv("Failed to handle argument type {0}", type));
+          llvm::formatv("Failed to handle argument type {0}", arg.getType()));
       return failure();
     }
-    arguments.push_back(llvm::json::Object{
+    llvm::json::Object argJson{
         {"index", arg.getArgNumber()},
         {"type", std::move(result.value())},
-    });
+    };
+    if (isSecret) {
+      argJson["secret"] = true;
+    }
+    arguments.push_back(std::move(argJson));
   }
 
   auto resultTypes = funcOp.getFunctionType().getResults();
   llvm::json::Array resultsJson;
-  if (resultTypes.size() > 1) {
-    emitError(funcOp.getLoc(),
-              "Only functions with <=1 return types are supported");
-    return failure();
-  }
-
-  if (resultTypes.size() == 1) {
-    auto outputType = resultTypes[0];
-    auto status =
-        llvm::TypeSwitch<Type&, FailureOr<llvm::json::Object>>(outputType)
-            .Case<IntegerType, MemRefType>(
-                [&](auto ty) { return typeAsJson(ty); })
-            .Default([&](Type&) { return failure(); });
-
+  for (auto outputType : resultTypes) {
+    Type unwrappedType = outputType;
+    if (auto secretTy = dyn_cast<secret::SecretType>(unwrappedType)) {
+      unwrappedType = secretTy.getValueType();
+    }
+    auto status = typeAsJson(unwrappedType);
     if (failed(status)) {
       funcOp.emitOpError(
           llvm::formatv("Failed to handle output type {0}", outputType));
@@ -215,11 +307,15 @@ FailureOr<llvm::json::Object> MetadataEmitter::emitOperation(FuncOp funcOp) {
     resultsJson.push_back(std::move(status.value()));
   }
 
-  return llvm::json::Object{
+  llvm::json::Object funcJson{
       {"name", funcOp.getName()},
       {"return_types", std::move(resultsJson)},
       {"params", std::move(arguments)},
   };
+  if (auto interfaceAttr = getInterfaceAttr(funcOp)) {
+    funcJson["interface"] = interfaceAttrAsJson(interfaceAttr);
+  }
+  return funcJson;
 }
 
 }  // namespace heir
