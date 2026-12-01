@@ -3,6 +3,8 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
+#include <utility>
 
 #include "lib/Utils/Polynomial/Polynomial.h"
 #include "llvm/include/llvm/ADT/APFloat.h"   // from @llvm-project
@@ -52,6 +54,26 @@ void interpolateChebyshevWithSmartDegreeSelection(
     const std::function<APFloat(APFloat)>& func,
     ::llvm::SmallVector<::llvm::APFloat>& outputChebCoeffs,
     double tolerance = 1e-16, int64_t maxDegree = 129);
+
+/// Evaluates a Chebyshev polynomial sum_k c_k T_k(x) at x using Clenshaw's
+/// algorithm.
+double evalChebyshev(::llvm::ArrayRef<double> coefficients, double x);
+
+/// Computes the minimum and maximum values of the Chebyshev polynomial
+/// p(x) = sum_k c_k T_k(x) on [-1, 1] by finding the real roots of p'(x) in
+/// (-1, 1) via the eigenvalues of the colleague matrix and evaluating p at
+/// those critical points and the endpoints {-1, 1}.
+///
+/// Returns std::nullopt if the polynomial degree exceeds `maxDegree` or if the
+/// eigenvalue solver fails to converge.
+std::optional<std::pair<double, double>> chebyshevMinMax(
+    ::llvm::ArrayRef<double> coefficients, int64_t maxDegree = 256);
+
+/// Computes max_{x in [-1, 1]} |sum_k c_k T_k(x)| using `chebyshevMinMax`,
+/// falling back to the sound L1 upper bound `chebyshevRangeBound(coefficients)`
+/// if the solver cannot run or fails to converge.
+double chebyshevMaxAbs(::llvm::ArrayRef<double> coefficients,
+                       int64_t maxDegree = 256);
 
 }  // namespace approximation
 }  // namespace heir
