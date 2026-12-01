@@ -3,12 +3,12 @@
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
-#include <functional>
 #include <optional>
 
 #include "lib/Analysis/Utils.h"
 #include "lib/Dialect/Mgmt/IR/MgmtOps.h"
 #include "lib/Utils/LogArithmetic.h"
+#include "llvm/include/llvm/ADT/STLFunctionalExtras.h"     // from @llvm-project
 #include "llvm/include/llvm/ADT/TypeSwitch.h"              // from @llvm-project
 #include "llvm/include/llvm/Support/Debug.h"               // from @llvm-project
 #include "mlir/include/mlir/Analysis/DataFlowFramework.h"  // from @llvm-project
@@ -29,6 +29,139 @@
 namespace mlir {
 namespace heir {
 
+namespace {
+
+using RangeLookupFn = llvm::function_ref<const RangeState&(Value)>;
+
+std::optional<RangeState> computeAdditiveRange(Operation* op,
+                                               RangeLookupFn getState) {
+  auto rangeResult = Log2Arithmetic::of(0);
+  for (auto& operand : op->getOpOperands()) {
+    const auto& rangeState = getState(operand.get());
+    if (!rangeState.isInitialized()) {
+      return std::nullopt;
+    }
+    rangeResult = rangeResult + rangeState.getRange();
+  }
+  return RangeState(rangeResult);
+}
+
+std::optional<RangeState> computeMultiplicativeRange(Operation* op,
+                                                     RangeLookupFn getState) {
+  auto rangeResult = Log2Arithmetic::of(1);
+  for (auto& operand : op->getOpOperands()) {
+    const auto& rangeState = getState(operand.get());
+    if (!rangeState.isInitialized()) {
+      return std::nullopt;
+    }
+    rangeResult = rangeResult * rangeState.getRange();
+  }
+  return RangeState(rangeResult);
+}
+
+std::optional<RangeState> computeRange(arith::AddFOp op,
+                                       RangeLookupFn getState) {
+  return computeAdditiveRange(op, getState);
+}
+
+std::optional<RangeState> computeRange(arith::AddIOp op,
+                                       RangeLookupFn getState) {
+  return computeAdditiveRange(op, getState);
+}
+
+std::optional<RangeState> computeRange(arith::MulFOp op,
+                                       RangeLookupFn getState) {
+  return computeMultiplicativeRange(op, getState);
+}
+
+std::optional<RangeState> computeRange(arith::MulIOp op,
+                                       RangeLookupFn getState) {
+  return computeMultiplicativeRange(op, getState);
+}
+
+std::optional<RangeState> computeRange(arith::ConstantOp op,
+                                       RangeLookupFn getState) {
+  // For constant, the range is [constant]
+  std::optional<Log2Arithmetic> range = std::nullopt;
+  TypedAttr constAttr = op.getValue();
+  llvm::TypeSwitch<Attribute>(constAttr)
+      .Case<FloatAttr>([&](FloatAttr value) {
+        range = Log2Arithmetic::of(std::fabs(value.getValueAsDouble()));
+      })
+      .Case<IntegerAttr>([&](IntegerAttr value) {
+        range = Log2Arithmetic::of(std::abs(value.getValue().getSExtValue()));
+      })
+      .Case<DenseElementsAttr>([&](DenseElementsAttr denseAttr) {
+        auto elementType = getElementTypeOrSelf(constAttr.getType());
+        if (mlir::isa<FloatType>(elementType)) {
+          std::optional<APFloat> maxValue;
+          for (APFloat value : denseAttr.getValues<APFloat>()) {
+            value.clearSign();
+            if (!maxValue.has_value() ||
+                maxValue->compare(value) == APFloat::cmpLessThan) {
+              maxValue = value;
+            }
+          }
+          if (maxValue.has_value()) {
+            range = Log2Arithmetic::of(maxValue.value().convertToDouble());
+          }
+        } else if (mlir::isa<IntegerType>(elementType)) {
+          std::optional<APInt> maxValue;
+          for (APInt value :
+               mlir::cast<DenseElementsAttr>(constAttr).getValues<APInt>()) {
+            value.clearSignBit();
+            if (!maxValue.has_value() || maxValue->ule(value)) {
+              maxValue = value;
+            }
+          }
+          range = Log2Arithmetic::of(maxValue.value().getSExtValue());
+        }
+      });
+  // We can encounter DenseResourceElementsAttr, we do not know its range
+  if (!range.has_value()) {
+    return std::nullopt;
+  }
+  return RangeState(range.value());
+}
+
+std::optional<RangeState> computeRange(mgmt::InitOp op,
+                                       RangeLookupFn getState) {
+  const auto& inputState = getState(op.getInput());
+  if (!inputState.isInitialized()) {
+    return std::nullopt;
+  }
+  // For InitOp, the range is the same as the input range
+  return inputState;
+}
+
+std::optional<RangeState> computeRange(tensor::InsertOp op,
+                                       RangeLookupFn getState) {
+  const auto& scalarState = getState(op.getScalar());
+  const auto& destState = getState(op.getDest());
+  if (!scalarState.isInitialized() || !destState.isInitialized()) {
+    return std::nullopt;
+  }
+  return RangeState::join(scalarState, destState);
+}
+
+// Rotation does not change the CKKS range
+std::optional<RangeState> computeRange(Operation* op, RangeLookupFn getState) {
+  if (op->getNumOperands() == 0 || op->getNumResults() == 0) {
+    return std::nullopt;
+  }
+
+  // short-circuit to get range
+  for (auto operand : op->getOperands()) {
+    const auto& operandRangeState = getState(operand);
+    if (operandRangeState.isInitialized()) {
+      return operandRangeState;
+    }
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
 //===----------------------------------------------------------------------===//
 // RangeAnalysis (Forward)
 //===----------------------------------------------------------------------===//
@@ -44,122 +177,26 @@ LogicalResult RangeAnalysis::visitOperation(
     propagateIfChanged(lattice, changed);
   };
 
-  llvm::TypeSwitch<Operation&>(*op)
-      .Case<arith::AddFOp, arith::AddIOp>([&](auto& op) {
-        auto rangeResult = Log2Arithmetic::of(0);
+  auto getState = [&](Value value) -> const RangeState& {
+    return getLatticeElement(value)->getValue();
+  };
 
-        for (auto& operand : op->getOpOperands()) {
-          auto& rangeState = getLatticeElement(operand.get())->getValue();
-          if (!rangeState.isInitialized()) {
-            return;
-          }
-          rangeResult = rangeResult + rangeState.getRange();
-        }
+  std::optional<RangeState> resultState =
+      llvm::TypeSwitch<Operation*, std::optional<RangeState>>(op)
+          .Case<arith::AddFOp, arith::AddIOp, arith::MulFOp, arith::MulIOp,
+                arith::ConstantOp, mgmt::InitOp, tensor::InsertOp>(
+              [&](auto concreteOp) {
+                return computeRange(concreteOp, getState);
+              })
+          .Default([&](Operation* defaultOp) {
+            return computeRange(defaultOp, getState);
+          });
 
-        for (auto result : op->getResults()) {
-          propagate(result, RangeState(rangeResult));
-        }
-      })
-      .Case<arith::MulFOp, arith::MulIOp>([&](auto& op) {
-        auto rangeResult = Log2Arithmetic::of(1);
-
-        for (auto& operand : op->getOpOperands()) {
-          auto& rangeState = getLatticeElement(operand.get())->getValue();
-          if (!rangeState.isInitialized()) {
-            return;
-          }
-          rangeResult = rangeResult * rangeState.getRange();
-        }
-
-        for (auto result : op->getResults()) {
-          propagate(result, RangeState(rangeResult));
-        }
-      })
-      .Case<arith::ConstantOp>([&](auto& op) {
-        // For constant, the range is [constant]
-        std::optional<Log2Arithmetic> range = std::nullopt;
-        TypedAttr constAttr = op.getValue();
-        llvm::TypeSwitch<Attribute>(constAttr)
-            .Case<FloatAttr>([&](FloatAttr value) {
-              range = Log2Arithmetic::of(std::fabs(value.getValueAsDouble()));
-            })
-            .template Case<IntegerAttr>([&](IntegerAttr value) {
-              range =
-                  Log2Arithmetic::of(std::abs(value.getValue().getSExtValue()));
-            })
-            .template Case<DenseElementsAttr>([&](DenseElementsAttr denseAttr) {
-              auto elementType = getElementTypeOrSelf(constAttr.getType());
-              if (mlir::isa<FloatType>(elementType)) {
-                std::optional<APFloat> maxValue;
-                for (APFloat value : denseAttr.template getValues<APFloat>()) {
-                  value.clearSign();
-                  if (!maxValue.has_value() ||
-                      maxValue->compare(value) == APFloat::cmpLessThan) {
-                    maxValue = value;
-                  }
-                }
-                if (maxValue.has_value()) {
-                  range =
-                      Log2Arithmetic::of(maxValue.value().convertToDouble());
-                }
-              } else if (mlir::isa<IntegerType>(elementType)) {
-                std::optional<APInt> maxValue;
-                for (APInt value : mlir::cast<DenseElementsAttr>(constAttr)
-                                       .template getValues<APInt>()) {
-                  value.clearSignBit();
-                  if (!maxValue.has_value() || maxValue->ule(value)) {
-                    maxValue = value;
-                  }
-                }
-                range = Log2Arithmetic::of(maxValue.value().getSExtValue());
-              }
-            });
-        // We can encounter DenseResourceElementsAttr, we do not know its range
-        if (!range.has_value()) {
-          return;
-        }
-        for (auto result : op->getResults()) {
-          propagate(result, RangeState(range.value()));
-        }
-      })
-      .Case<mgmt::InitOp>([&](auto& op) {
-        auto inputState = getLatticeElement(op->getOperand(0))->getValue();
-        if (!inputState.isInitialized()) {
-          return;
-        }
-        // For InitOp, the range is the same as the input range
-        propagate(op->getResult(0), inputState);
-      })
-      .Case<tensor::InsertOp>([&](tensor::InsertOp op) {
-        auto scalarState = getLatticeElement(op.getScalar())->getValue();
-        auto destState = getLatticeElement(op.getDest())->getValue();
-        if (!scalarState.isInitialized() || !destState.isInitialized()) {
-          return;
-        }
-        auto resultState =
-            RangeState::join(scalarState, destState);  // Join the ranges
-        propagate(op.getResult(), resultState);
-      })
-      // Rotation does not change the CKKS range
-      .Default([&](auto& op) {
-        if (op.getNumOperands() == 0 || op.getNumResults() == 0) {
-          return;
-        }
-
-        // short-circuit to get range
-        RangeState rangeState;
-        for (auto operand : op.getOperands()) {
-          auto& operandRangeState = getLatticeElement(operand)->getValue();
-          if (operandRangeState.isInitialized()) {
-            rangeState = operandRangeState;
-            break;
-          }
-        }
-
-        for (auto result : op.getResults()) {
-          propagate(result, rangeState);
-        }
-      });
+  if (resultState.has_value()) {
+    for (auto result : op->getResults()) {
+      propagate(result, *resultState);
+    }
+  }
   return success();
 }
 
