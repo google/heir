@@ -68,6 +68,16 @@ std::optional<RangeState> computeRange(arith::AddIOp op,
   return computeAdditiveRange(op, getState);
 }
 
+std::optional<RangeState> computeRange(arith::SubFOp op,
+                                       RangeLookupFn getState) {
+  return computeAdditiveRange(op, getState);
+}
+
+std::optional<RangeState> computeRange(arith::SubIOp op,
+                                       RangeLookupFn getState) {
+  return computeAdditiveRange(op, getState);
+}
+
 std::optional<RangeState> computeRange(arith::MulFOp op,
                                        RangeLookupFn getState) {
   return computeMultiplicativeRange(op, getState);
@@ -184,11 +194,11 @@ LogicalResult RangeAnalysis::visitOperation(
 
   std::optional<RangeState> resultState =
       llvm::TypeSwitch<Operation*, std::optional<RangeState>>(op)
-          .Case<arith::AddFOp, arith::AddIOp, arith::MulFOp, arith::MulIOp,
-                arith::ConstantOp, mgmt::InitOp, tensor::InsertOp>(
-              [&](auto concreteOp) {
-                return computeRange(concreteOp, getState);
-              })
+          .Case<arith::AddFOp, arith::AddIOp, arith::SubFOp, arith::SubIOp,
+                arith::MulFOp, arith::MulIOp, arith::ConstantOp, mgmt::InitOp,
+                tensor::InsertOp>([&](auto concreteOp) {
+            return computeRange(concreteOp, getState);
+          })
           .Default([&](Operation* defaultOp) {
             return computeRange(defaultOp, getState);
           });
