@@ -14,9 +14,13 @@ _MLIR_OPT = "@llvm-project//mlir:mlir-opt"
 def _mlir_opt_gpu_impl(ctx):
     generated_file = ctx.outputs.generated_filename
     args = ctx.actions.args()
-    pipeline_flag = "-gpu-lower-to-nvvm-pipeline=cubin-chip=%s cubin-format=%s" % (
+    pipeline_flag = (
+        "-gpu-lower-to-nvvm-pipeline=cubin-chip=%s cubin-format=%s" +
+        " default-ctor-priority=%d"
+    ) % (
         ctx.attr.chip,
         ctx.attr.format,
+        ctx.attr.default_ctor_priority,
     )
     args.add(pipeline_flag)
     args.add_all(ctx.attr.pass_flags)
@@ -60,6 +64,14 @@ mlir_opt_gpu = rule(
             doc = "The cubin compilation format, e.g. isa or fatbin.",
             default = "isa",
             values = ["isa", "bin", "fatbin"],
+        ),
+        "default_ctor_priority": attr.int(
+            doc = (
+                "Priority of the global constructor/destructor that loads and " +
+                "unloads the GPU binary. Defaults to 1001 because Google's " +
+                "internal runtime uses priority 1000 to load the CUDA runtime."
+            ),
+            default = 1001,
         ),
         "data": attr.label_list(
             doc = "Additional data/tool dependencies for mlir-opt.",
