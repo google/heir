@@ -23,3 +23,35 @@ func.func @test_add_const_in_range_oob(%out: memref<4x65536xi32>, %in: memref<4x
   }> : (memref<4x65536xi32>, memref<4x65536xi32>, memref<4xi32>) -> ()
   return
 }
+
+// -----
+// Element type mismatch between `out` and `cst`
+
+func.func @test_add_const_cst_elem_type_mismatch(%out: memref<4x65536xi32>, %in: memref<4x65536xi32>, %cst: memref<4xi64>) {
+  // expected-error @below {{failed to verify that all of {out, cst} have same element type}}
+  cheddar_gpu.add_const %out, %in, %cst <{
+    in_form = #cheddar_gpu.form<eval>,
+    out_form = #cheddar_gpu.form<eval>
+  }> : (memref<4x65536xi32>, memref<4x65536xi32>, memref<4xi64>) -> ()
+  return
+}
+
+// -----
+// Element type mismatch between `out` and `cst` on mul_const
+
+func.func @test_mul_const_cst_elem_type_mismatch(%out: memref<4x65536xi32>, %in: memref<4x65536xi32>, %cst: memref<4xi64>) {
+  // expected-error @below {{failed to verify that all of {out, cst} have same element type}}
+  cheddar_gpu.mul_const %out, %in, %cst
+      : (memref<4x65536xi32>, memref<4x65536xi32>, memref<4xi64>) -> ()
+  return
+}
+
+// -----
+// Element type mismatch between `out` and `i_unit` on mul_imag_unit
+
+func.func @test_mul_imag_unit_elem_type_mismatch(%out: memref<4x65536xi32>, %in: memref<4x65536xi32>, %i_unit: memref<4xi64>) {
+  // expected-error @below {{failed to verify that all of {out, i_unit} have same element type}}
+  cheddar_gpu.mul_imag_unit %out, %in, %i_unit
+      : (memref<4x65536xi32>, memref<4x65536xi32>, memref<4xi64>) -> ()
+  return
+}

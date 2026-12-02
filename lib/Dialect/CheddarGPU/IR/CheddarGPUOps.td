@@ -437,7 +437,9 @@ def CheddarGPU_NegOp : CheddarGPU_UnaryOpBase<"neg", (ins), CheddarGPU_UnaryBuil
 def CheddarGPU_AddConstOp : CheddarGPU_ConstOpBase<"add_const",
     (ins Arg<CheddarGPU_LimbVector, "per-limb constant buffer", [MemRead]>:$cst),
     (ins), [],
-    [CheddarGPU_FormsMatch<["in_form", "out_form"]>, CheddarGPU_PerLimbOf<"cst", "out">]> {
+    [CheddarGPU_FormsMatch<["in_form", "out_form"]>,
+     CheddarGPU_PerLimbOf<"cst", "out">,
+     AllElementTypesMatch<["out", "cst"]>]> {
   let summary = "Pointwise addition of per-limb constants to a polynomial buffer";
   let description = [{
     Mirrors Cheddar's `kernel::AddConst` and `ElementWiseHandler::AddConst` in `ElementWise.cu`.
@@ -452,7 +454,9 @@ def CheddarGPU_AddConstOp : CheddarGPU_ConstOpBase<"add_const",
 def CheddarGPU_SubConstOp : CheddarGPU_ConstOpBase<"sub_const",
     (ins Arg<CheddarGPU_LimbVector, "per-limb constant buffer", [MemRead]>:$cst),
     (ins), [],
-    [CheddarGPU_FormsMatch<["in_form", "out_form"]>, CheddarGPU_PerLimbOf<"cst", "out">]> {
+    [CheddarGPU_FormsMatch<["in_form", "out_form"]>,
+     CheddarGPU_PerLimbOf<"cst", "out">,
+     AllElementTypesMatch<["out", "cst"]>]> {
   let summary = "Pointwise subtraction of per-limb constants from a polynomial buffer";
   let description = [{
     Mirrors Cheddar's `kernel::SubConst` and `ElementWiseHandler::SubConst` in `ElementWise.cu`.
@@ -467,7 +471,9 @@ def CheddarGPU_SubConstOp : CheddarGPU_ConstOpBase<"sub_const",
 def CheddarGPU_SubOppositeConstOp : CheddarGPU_ConstOpBase<"sub_opposite_const",
     (ins Arg<CheddarGPU_LimbVector, "per-limb constant buffer", [MemRead]>:$cst),
     (ins), [],
-    [CheddarGPU_FormsMatch<["in_form", "out_form"]>, CheddarGPU_PerLimbOf<"cst", "out">]> {
+    [CheddarGPU_FormsMatch<["in_form", "out_form"]>,
+     CheddarGPU_PerLimbOf<"cst", "out">,
+     AllElementTypesMatch<["out", "cst"]>]> {
   let summary = "Pointwise subtraction of polynomial from per-limb constants";
   let description = [{
     Mirrors Cheddar's `kernel::SubOppositeConst` and `ElementWiseHandler::SubOppositeConst` in `ElementWise.cu`.
@@ -498,7 +504,8 @@ def CheddarGPU_MulConstOp : CheddarGPU_ConstOpBase<"mul_const",
       OptionalAttr<I64Attr>:$prime_offset,
       OptionalAttr<CheddarGPU_NonNegI64Attr>:$num_aux),
     [],
-    [CheddarGPU_PerLimbOf<"cst", "out">],
+    [CheddarGPU_PerLimbOf<"cst", "out">,
+     AllElementTypesMatch<["out", "cst"]>],
     hasForms = 0> {
   let summary = "Pointwise Montgomery multiplication by per-limb constants";
   let description = [{
@@ -518,7 +525,8 @@ def CheddarGPU_MulConstOp : CheddarGPU_ConstOpBase<"mul_const",
 def CheddarGPU_MulImaginaryUnitOp : CheddarGPU_ConstOpBase<"mul_imag_unit",
     (ins Arg<CheddarGPU_LimbVector, "per-limb imaginary unit table (psi^(N/2))", [MemRead]>:$i_unit),
     (ins), [],
-    [CheddarGPU_PerLimbOf<"i_unit", "out">],
+    [CheddarGPU_PerLimbOf<"i_unit", "out">,
+     AllElementTypesMatch<["out", "i_unit"]>],
     hasForms = 0> {
   let summary = "Pointwise multiplication by imaginary unit in evaluation domain";
   let description = [{
