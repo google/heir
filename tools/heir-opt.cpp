@@ -67,6 +67,7 @@
 #include "lib/Dialect/Preprocessing/Transforms/Passes.h"
 #include "lib/Dialect/RNS/IR/RNSDialect.h"
 #include "lib/Dialect/RNS/Transforms/Passes.h"
+#include "lib/Dialect/RNSTensor/IR/RNSTensorDialect.h"
 #include "lib/Dialect/Random/IR/RandomDialect.h"
 #include "lib/Dialect/ReducesLevelOpInterfaceRegistration.h"
 #include "lib/Dialect/Rotom/IR/RotomDialect.h"
@@ -285,6 +286,7 @@ int main(int argc, char** argv) {
   registry.insert<poulpy::PoulpyDialect>();
   registry.insert<preprocessing::PreprocessingDialect>();
   registry.insert<rns::RNSDialect>();
+  registry.insert<rns_tensor::RNSTensorDialect>();
   registry.insert<rotom::RotomDialect>();
   registry.insert<secret::SecretDialect>();
   registry.insert<tensor_ext::TensorExtDialect>();

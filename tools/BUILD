@@ -96,6 +96,7 @@ cc_binary(
         "@heir//lib/Dialect/Preprocessing/Transforms:BufferizableOpInterface",
         "@heir//lib/Dialect/RNS/IR:Dialect",
         "@heir//lib/Dialect/RNS/Transforms",
+        "@heir//lib/Dialect/RNSTensor/IR:Dialect",
         "@heir//lib/Dialect/Random/IR:Dialect",
         "@heir//lib/Dialect/Rotom/IR:Dialect",
         "@heir//lib/Dialect/Rotom/Transforms",
