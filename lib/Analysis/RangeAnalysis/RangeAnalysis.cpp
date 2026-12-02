@@ -2,7 +2,6 @@
 
 #include <cassert>
 #include <cmath>
-#include <cstdlib>
 #include <optional>
 
 #include "lib/Analysis/Utils.h"
@@ -89,7 +88,7 @@ std::optional<RangeState> computeRange(arith::ConstantOp op,
         range = Log2Arithmetic::of(std::fabs(value.getValueAsDouble()));
       })
       .Case<IntegerAttr>([&](IntegerAttr value) {
-        range = Log2Arithmetic::of(std::abs(value.getValue().getSExtValue()));
+        range = Log2Arithmetic::of(value.getValue().abs().roundToDouble());
       })
       .Case<DenseElementsAttr>([&](DenseElementsAttr denseAttr) {
         auto elementType = getElementTypeOrSelf(constAttr.getType());
@@ -103,18 +102,20 @@ std::optional<RangeState> computeRange(arith::ConstantOp op,
             }
           }
           if (maxValue.has_value()) {
-            range = Log2Arithmetic::of(maxValue.value().convertToDouble());
+            range = Log2Arithmetic::of(
+                FloatAttr::getValueAsDouble(maxValue.value()));
           }
         } else if (mlir::isa<IntegerType>(elementType)) {
           std::optional<APInt> maxValue;
-          for (APInt value :
-               mlir::cast<DenseElementsAttr>(constAttr).getValues<APInt>()) {
-            value.clearSignBit();
-            if (!maxValue.has_value() || maxValue->ule(value)) {
-              maxValue = value;
+          for (const APInt& value : denseAttr.getValues<APInt>()) {
+            APInt absVal = value.abs();
+            if (!maxValue.has_value() || maxValue->ule(absVal)) {
+              maxValue = absVal;
             }
           }
-          range = Log2Arithmetic::of(maxValue.value().getSExtValue());
+          if (maxValue.has_value()) {
+            range = Log2Arithmetic::of(maxValue.value().roundToDouble());
+          }
         }
       });
   // We can encounter DenseResourceElementsAttr, we do not know its range
