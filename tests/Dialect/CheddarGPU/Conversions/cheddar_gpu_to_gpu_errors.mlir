@@ -195,3 +195,27 @@ module attributes {cheddar_gpu.params = #params_neg} {
     return
   }
 }
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params_add2 = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_add2} {
+  func.func @test_add_2_limb_range_unsupported(
+      %out_bx: memref<2x256xi32>, %out_ax: memref<2x256xi32>,
+      %lhs_bx: memref<2x256xi32>, %lhs_ax: memref<2x256xi32>,
+      %rhs_bx: memref<2x256xi32>, %rhs_ax: memref<2x256xi32>) {
+    // expected-error @below {{limb ranges are not supported in --cheddar-gpu-to-gpu}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add_2'}}
+    cheddar_gpu.add_2 ins(%lhs_bx, %lhs_ax, %rhs_bx, %rhs_ax) outs(%out_bx, %out_ax) <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval,
+      out_limb_range = array<i64: 0, 1>,
+      lhs_limb_range = array<i64: 0, 1>,
+      rhs_limb_range = array<i64: 0, 1>
+    }> : memref<2x256xi32>
+    return
+  }
+}

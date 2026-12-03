@@ -71,6 +71,18 @@ module attributes {cheddar_gpu.params = #params} {
   // CHECK:     gpu.return
   // CHECK:   }
 
+  // CHECK:   gpu.func @cheddar_gpu_add_2_w32_deg65536
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK:   gpu.func @cheddar_gpu_sub_2_w32_deg65536
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK:   gpu.func @cheddar_gpu_neg_2_w32_deg65536
+  // CHECK:     gpu.return
+  // CHECK:   }
+
   // CHECK: func.func @test_add_basic
   // CHECK: %[[C1:.*]] = arith.constant 1 : index
   // CHECK: %[[GRID:.*]] = arith.constant 1024 : index
@@ -142,6 +154,49 @@ module attributes {cheddar_gpu.params = #params} {
   // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_neg_w32_deg65536
   func.func @test_neg_basic(%out: memref<4x65536xi32>, %in: memref<4x65536xi32>) {
     cheddar_gpu.neg %out, %in <{
+      in_form = #eval,
+      out_form = #eval,
+      num_aux = 1 : i64
+    }> : memref<4x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_add_2_basic
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_add_2_w32_deg65536
+  func.func @test_add_2_basic(
+      %out_bx: memref<4x65536xi32>, %out_ax: memref<4x65536xi32>,
+      %lhs_bx: memref<4x65536xi32>, %lhs_ax: memref<4x65536xi32>,
+      %rhs_bx: memref<4x65536xi32>, %rhs_ax: memref<4x65536xi32>) {
+    cheddar_gpu.add_2 ins(%lhs_bx, %lhs_ax, %rhs_bx, %rhs_ax) outs(%out_bx, %out_ax) <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval,
+      num_aux = 1 : i64
+    }> : memref<4x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_sub_2_basic
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_sub_2_w32_deg65536
+  func.func @test_sub_2_basic(
+      %out_bx: memref<4x65536xi32>, %out_ax: memref<4x65536xi32>,
+      %lhs_bx: memref<4x65536xi32>, %lhs_ax: memref<4x65536xi32>,
+      %rhs_bx: memref<4x65536xi32>, %rhs_ax: memref<4x65536xi32>) {
+    cheddar_gpu.sub_2 ins(%lhs_bx, %lhs_ax, %rhs_bx, %rhs_ax) outs(%out_bx, %out_ax) <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval,
+      num_aux = 1 : i64
+    }> : memref<4x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_neg_2_basic
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_neg_2_w32_deg65536
+  func.func @test_neg_2_basic(
+      %out_bx: memref<4x65536xi32>, %out_ax: memref<4x65536xi32>,
+      %in_bx: memref<4x65536xi32>, %in_ax: memref<4x65536xi32>) {
+    cheddar_gpu.neg_2 ins(%in_bx, %in_ax) outs(%out_bx, %out_ax) <{
       in_form = #eval,
       out_form = #eval,
       num_aux = 1 : i64

@@ -333,23 +333,42 @@ static LogicalResult rewriteElementwiseOp(
   return success();
 }
 
+static Value emitModAdd(ImplicitLocOpBuilder& b, Value lhs, Value rhs,
+                        Value q) {
+  Value sum = arith::AddIOp::create(b, lhs, rhs);
+  Value isGe = arith::CmpIOp::create(b, arith::CmpIPredicate::uge, sum, q);
+  Value sumSubQ = arith::SubIOp::create(b, sum, q);
+  return arith::SelectOp::create(b, isGe, sumSubQ, sum);
+}
+
+static Value emitModSub(ImplicitLocOpBuilder& b, Value lhs, Value rhs,
+                        Value q) {
+  Value diff = arith::SubIOp::create(b, lhs, rhs);
+  Value isLt = arith::CmpIOp::create(b, arith::CmpIPredicate::ult, lhs, rhs);
+  Value diffAddQ = arith::AddIOp::create(b, diff, q);
+  return arith::SelectOp::create(b, isLt, diffAddQ, diff);
+}
+
+static Value emitModNeg(ImplicitLocOpBuilder& b, Value in, Value q) {
+  Value zero = arith::ConstantIntOp::create(b, in.getType(), 0);
+  Value isGtZero =
+      arith::CmpIOp::create(b, arith::CmpIPredicate::ugt, in, zero);
+  Value qSubIn = arith::SubIOp::create(b, q, in);
+  return arith::SelectOp::create(b, isGtZero, qSubIn, zero);
+}
+
 // 1. AddOp: out = lhs + rhs mod q
 struct ConvertAddOp : public OpRewritePattern<AddOp> {
   using OpRewritePattern<AddOp>::OpRewritePattern;
 
   LogicalResult matchAndRewrite(AddOp op,
                                 PatternRewriter& rewriter) const override {
-    return rewriteElementwiseOp(
-        op, rewriter, "add", {op.getOut()}, {op.getLhs(), op.getRhs()},
-        op.getNumAux(),
-        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
-           Value q) -> SmallVector<Value> {
-          Value sum = arith::AddIOp::create(b, ins[0], ins[1]);
-          Value isGe =
-              arith::CmpIOp::create(b, arith::CmpIPredicate::uge, sum, q);
-          Value sumSubQ = arith::SubIOp::create(b, sum, q);
-          return {arith::SelectOp::create(b, isGe, sumSubQ, sum)};
-        });
+    return rewriteElementwiseOp(op, rewriter, "add", {op.getOut()},
+                                {op.getLhs(), op.getRhs()}, op.getNumAux(),
+                                [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
+                                   Value q) -> SmallVector<Value> {
+                                  return {emitModAdd(b, ins[0], ins[1], q)};
+                                });
   }
 };
 
@@ -359,17 +378,12 @@ struct ConvertSubOp : public OpRewritePattern<SubOp> {
 
   LogicalResult matchAndRewrite(SubOp op,
                                 PatternRewriter& rewriter) const override {
-    return rewriteElementwiseOp(
-        op, rewriter, "sub", {op.getOut()}, {op.getLhs(), op.getRhs()},
-        op.getNumAux(),
-        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
-           Value q) -> SmallVector<Value> {
-          Value diff = arith::SubIOp::create(b, ins[0], ins[1]);
-          Value isLt = arith::CmpIOp::create(b, arith::CmpIPredicate::ult,
-                                             ins[0], ins[1]);
-          Value diffAddQ = arith::AddIOp::create(b, diff, q);
-          return {arith::SelectOp::create(b, isLt, diffAddQ, diff)};
-        });
+    return rewriteElementwiseOp(op, rewriter, "sub", {op.getOut()},
+                                {op.getLhs(), op.getRhs()}, op.getNumAux(),
+                                [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
+                                   Value q) -> SmallVector<Value> {
+                                  return {emitModSub(b, ins[0], ins[1], q)};
+                                });
   }
 };
 
@@ -383,15 +397,75 @@ struct ConvertNegOp : public OpRewritePattern<NegOp> {
       return op.emitOpError(
           "limb ranges are not supported in --cheddar-gpu-to-gpu");
     }
+    return rewriteElementwiseOp(op, rewriter, "neg", {op.getOut()},
+                                {op.getIn()}, op.getNumAux(),
+                                [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
+                                   Value q) -> SmallVector<Value> {
+                                  return {emitModNeg(b, ins[0], q)};
+                                });
+  }
+};
+
+// 4. Add2Op: out_bx, out_ax = lhs + rhs mod q
+struct ConvertAdd2Op : public OpRewritePattern<Add2Op> {
+  using OpRewritePattern<Add2Op>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(Add2Op op,
+                                PatternRewriter& rewriter) const override {
+    if (op.getOutLimbRange() || op.getLhsLimbRange() || op.getRhsLimbRange()) {
+      return op.emitOpError(
+          "limb ranges are not supported in --cheddar-gpu-to-gpu");
+    }
     return rewriteElementwiseOp(
-        op, rewriter, "neg", {op.getOut()}, {op.getIn()}, op.getNumAux(),
+        op, rewriter, "add_2", {op.getOutBx(), op.getOutAx()},
+        {op.getLhsBx(), op.getLhsAx(), op.getRhsBx(), op.getRhsAx()},
+        op.getNumAux(),
         [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
            Value q) -> SmallVector<Value> {
-          Value zero = arith::ConstantIntOp::create(b, ins[0].getType(), 0);
-          Value isGtZero =
-              arith::CmpIOp::create(b, arith::CmpIPredicate::ugt, ins[0], zero);
-          Value qSubIn = arith::SubIOp::create(b, q, ins[0]);
-          return {arith::SelectOp::create(b, isGtZero, qSubIn, zero)};
+          return {emitModAdd(b, ins[0], ins[2], q),
+                  emitModAdd(b, ins[1], ins[3], q)};
+        });
+  }
+};
+
+// 5. Sub2Op: out_bx, out_ax = lhs - rhs mod q
+struct ConvertSub2Op : public OpRewritePattern<Sub2Op> {
+  using OpRewritePattern<Sub2Op>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(Sub2Op op,
+                                PatternRewriter& rewriter) const override {
+    if (op.getOutLimbRange() || op.getLhsLimbRange() || op.getRhsLimbRange()) {
+      return op.emitOpError(
+          "limb ranges are not supported in --cheddar-gpu-to-gpu");
+    }
+    return rewriteElementwiseOp(
+        op, rewriter, "sub_2", {op.getOutBx(), op.getOutAx()},
+        {op.getLhsBx(), op.getLhsAx(), op.getRhsBx(), op.getRhsAx()},
+        op.getNumAux(),
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
+           Value q) -> SmallVector<Value> {
+          return {emitModSub(b, ins[0], ins[2], q),
+                  emitModSub(b, ins[1], ins[3], q)};
+        });
+  }
+};
+
+// 6. Neg2Op: out_bx, out_ax = -in mod q
+struct ConvertNeg2Op : public OpRewritePattern<Neg2Op> {
+  using OpRewritePattern<Neg2Op>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(Neg2Op op,
+                                PatternRewriter& rewriter) const override {
+    if (op.getOutLimbRange() || op.getInLimbRange()) {
+      return op.emitOpError(
+          "limb ranges are not supported in --cheddar-gpu-to-gpu");
+    }
+    return rewriteElementwiseOp(
+        op, rewriter, "neg_2", {op.getOutBx(), op.getOutAx()},
+        {op.getInBx(), op.getInAx()}, op.getNumAux(),
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
+           Value q) -> SmallVector<Value> {
+          return {emitModNeg(b, ins[0], q), emitModNeg(b, ins[1], q)};
         });
   }
 };
@@ -404,12 +478,13 @@ struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
     ModuleOp module = getOperation();
 
     RewritePatternSet patterns(context);
-    patterns.add<ConvertAddOp, ConvertSubOp, ConvertNegOp>(context);
+    patterns.add<ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op,
+                 ConvertSub2Op, ConvertNeg2Op>(context);
 
     ConversionTarget target(*context);
     target.addLegalDialect<arith::ArithDialect, gpu::GPUDialect,
                            memref::MemRefDialect>();
-    target.addIllegalOp<AddOp, SubOp, NegOp>();
+    target.addIllegalOp<AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op>();
 
     if (failed(applyPartialConversion(module, target, std::move(patterns)))) {
       signalPassFailure();
