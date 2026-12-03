@@ -12,6 +12,7 @@ def CGGI_Dialect : Dialect {
   let useDefaultAttributePrinterParser = 1;
   let useStrictPropertiesInAssemblyFormat = 1;
   let useDefaultOperationRegistration = 1;
+  let hasInitializer = 1;
 }
 
 #endif  // LIB_DIALECT_CGGI_IR_CGGIDIALECT_TD_

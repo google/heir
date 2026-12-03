@@ -18,6 +18,7 @@ def Jaxite_Dialect : Dialect {
 
   let useDefaultTypePrinterParser = 1;
   let useDefaultOperationRegistration = 1;
+  let hasInitializer = 1;
 }
 
 #endif  // LIB_DIALECT_JAXITE_IR_JAXITEDIALECT_H_

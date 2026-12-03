@@ -22,6 +22,7 @@ def SCIFRBool_Dialect : Dialect {
     let cppNamespace = "::mlir::cornami::scifrbool";
     let useDefaultTypePrinterParser = 1;
     let useDefaultOperationRegistration = 1;
+    let hasInitializer = 1;
 }
 
 

@@ -40,6 +40,7 @@ def Secret_Dialect : Dialect {
   let useDefaultTypePrinterParser = 1;
   let useDefaultAttributePrinterParser = 1;
   let useDefaultOperationRegistration = 1;
+  let hasInitializer = 1;
 }
 
 #endif  // LIB_DIALECT_SECRET_IR_SECRETDIALECT_TD_
