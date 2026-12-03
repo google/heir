@@ -4240,7 +4240,7 @@ in &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>result&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D tensor of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D tensor&lt;L x N x iW> polynomial (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -4277,27 +4277,27 @@ limb-wise, where the limbs of &lt;code>Q&lt;/code> are defined in &lt;code>Chedd
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>lhs_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>lhs_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>rhs_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>rhs_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -4332,15 +4332,15 @@ of &lt;code>Q&lt;/code> from &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>cst&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 1D memref&lt;L x iW> per-limb constant vector (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -4388,15 +4388,15 @@ in the destination buffer.&lt;/li>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>table&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;D x S x iW> basis-conversion table (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -4427,27 +4427,27 @@ All ciphertext operands are in &lt;code>eval&lt;/code> form.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x i64> polynomial buffer&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x i64> polynomial buffer&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x i64> polynomial buffer&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x i64> polynomial buffer&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>consts_slab&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 8-bit integer values&lt;/td>
+&lt;td>statically shaped 1D memref of i8 bytes&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_slab&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 8-bit integer values&lt;/td>
+&lt;td>statically shaped 1D memref of i8 bytes&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -4475,11 +4475,11 @@ Supports optional &lt;code>in_limb_range&lt;/code> and &lt;code>out_limb_range&l
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -4515,11 +4515,11 @@ Computes &lt;code>out = sum_k MultMontgomery(ct_srcs[k], common_srcs[k])&lt;/cod
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>ct_srcs&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>common_srcs&lt;/code>&lt;/td>
@@ -4555,19 +4555,19 @@ reading each &lt;code>common[k]&lt;/code> (mod-up digit) once for both outputs.&
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>ct_bx_srcs&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>ct_ax_srcs&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>common_srcs&lt;/code>&lt;/td>
@@ -4605,15 +4605,15 @@ Computes &lt;code>out = acc + sum_k MultMontgomery(ct_srcs[k], common_srcs[k])&l
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>acc&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>ct_srcs&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>common_srcs&lt;/code>&lt;/td>
@@ -4648,27 +4648,27 @@ Computes &lt;code>{out_bx, out_ax} = {acc_bx, acc_ax} + sum_k MontMul({ct_bx[k],
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>acc_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>acc_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>ct_bx_srcs&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>ct_ax_srcs&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>common_srcs&lt;/code>&lt;/td>
@@ -4706,23 +4706,23 @@ Operates in the &lt;code>eval&lt;/code> domain.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D polynomial buffer&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D polynomial buffer&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D polynomial buffer&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D polynomial buffer&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_slab&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 8-bit integer values&lt;/td>
+&lt;td>statically shaped 1D memref of i8 bytes&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -4751,27 +4751,27 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_bx&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_ax&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -4804,23 +4804,23 @@ Computes &lt;code>R&lt;/code> rotated baby-step ciphertexts from mod-up digits a
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>mod_up&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_slab&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 8-bit integer values&lt;/td>
+&lt;td>statically shaped 1D memref of i8 bytes&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx_pseudo_modup&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -4853,23 +4853,23 @@ Computes &lt;code>G&lt;/code> giant-step ciphertexts from &lt;code>B&lt;/code> b
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_ax&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>consts_slab&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 8-bit integer values&lt;/td>
+&lt;td>statically shaped 1D memref of i8 bytes&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -4901,27 +4901,27 @@ Expanded by &lt;code>--cheddar-gpu-expand-hoist&lt;/code> into fused BSGS kernel
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>consts_slab&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 8-bit integer values&lt;/td>
+&lt;td>statically shaped 1D memref of i8 bytes&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_slab&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 8-bit integer values&lt;/td>
+&lt;td>statically shaped 1D memref of i8 bytes&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -4953,27 +4953,27 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_bx&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_ax&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5004,35 +5004,35 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in1_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in1_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in2_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in2_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_bx&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_ax&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5082,15 +5082,15 @@ read contiguously from &lt;code>in&lt;/code>, and the remaining limbs are read a
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>cst&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 1D memref&lt;L x iW> per-limb constant vector (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5121,27 +5121,27 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_bx&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_ax&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5175,31 +5175,31 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_bx&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_ax&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5226,11 +5226,11 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5264,23 +5264,23 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>ntt_bconv&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>inv_prime_prod&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 1D memref&lt;L x iW> per-limb constant vector (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>src2&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>src2_padding&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 1D memref&lt;L x iW> per-limb constant vector (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5307,11 +5307,11 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5340,11 +5340,11 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>outs&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5375,11 +5375,11 @@ Operates in coefficient domain.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5436,7 +5436,7 @@ Computes the Montgomery form multiplication of &lt;code>lhs&lt;/code> and &lt;co
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>result&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D tensor of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D tensor&lt;L x N x iW> polynomial (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5471,15 +5471,15 @@ limb-wise, where the limbs of &lt;code>Q&lt;/code> are defined in &lt;code>Chedd
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>cst&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 1D memref&lt;L x iW> per-limb constant vector (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5512,15 +5512,15 @@ first half by &lt;code>psi^(N/2)&lt;/code> and second half by &lt;code>-psi^(N/2
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>i_unit&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 1D memref&lt;L x iW> per-limb constant vector (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5557,11 +5557,11 @@ in &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5596,19 +5596,19 @@ the limbs of &lt;code>Q&lt;/code> are defined in &lt;code>CheddarGPU_ParamsAttr&
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5654,15 +5654,15 @@ verbatim from &lt;code>skip_copy_src&lt;/code>, starting at its limb &lt;code>sk
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>skip_copy_src&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5702,23 +5702,23 @@ and 0 outside [pad_start, pad_end).
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>ntt_in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>inv_prime_prod&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 1D memref&lt;L x iW> per-limb constant vector (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>src2&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>src2_padding&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 1D memref&lt;L x iW> per-limb constant vector (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5759,11 +5759,11 @@ to compute a Galois automorphism on a polynomial.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5798,19 +5798,19 @@ must be distinct.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5845,15 +5845,15 @@ Computes &lt;code>out = (acc +) sum_k permute(srcs[k], galois_factors[k])&lt;/co
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>acc&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>srcs&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5885,27 +5885,27 @@ Computes &lt;code>{out_bx, out_ax} = ({acc_bx, acc_ax} +) sum_k permute({srcs_bx
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>acc_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>acc_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>srcs_bx&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>srcs_ax&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5933,11 +5933,11 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5967,31 +5967,31 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_rx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_bx&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_ax&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -6020,31 +6020,31 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in_rx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_bx&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>evk_ax&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -6071,11 +6071,11 @@ Operates in evaluation (&lt;code>eval&lt;/code>) domain.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -6135,7 +6135,7 @@ in &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>result&lt;/code>&lt;/td>
-&lt;td>variadic of statically shaped 2D tensor of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>variadic of statically shaped 2D tensor&lt;L x N x iW> polynomial (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -6172,27 +6172,27 @@ limb-wise, where the limbs of &lt;code>Q&lt;/code> are defined in &lt;code>Chedd
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>lhs_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>lhs_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>rhs_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>rhs_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -6227,15 +6227,15 @@ of &lt;code>Q&lt;/code> from &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>cst&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 1D memref&lt;L x iW> per-limb constant vector (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -6270,15 +6270,15 @@ of &lt;code>Q&lt;/code> from &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>cst&lt;/code>&lt;/td>
-&lt;td>statically shaped 1D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 1D memref&lt;L x iW> per-limb constant vector (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -6312,31 +6312,31 @@ Multiplies two degree-1 ciphertexts (b1, a1) and (b2, a2) into a degree-2 cipher
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_rx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>src1_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>src1_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>src2_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>src2_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -6369,23 +6369,23 @@ Squares degree-1 ciphertext (b1, a1) into degree-2 ciphertext (b1^2, 2&lt;em>b1&
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out_rx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>src_bx&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>src_ax&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -6410,7 +6410,7 @@ Squares degree-1 ciphertext (b1, a1) into degree-2 ciphertext (b1^2, 2&lt;em>b1&
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref of 32-bit signless integer or 64-bit signless integer values&lt;/td>
+&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
