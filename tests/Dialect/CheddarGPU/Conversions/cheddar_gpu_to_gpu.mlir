@@ -60,6 +60,17 @@ module attributes {cheddar_gpu.params = #params} {
   // CHECK-NOT: gpu.func @cheddar_gpu_add_w32_deg65536
   // CHECK-NOT: gpu.func @cheddar_gpu_sub_w32_deg65536
 
+  // CHECK:   gpu.func @cheddar_gpu_neg_w32_deg65536(%[[N_ARG0:.*]]: memref<?x65536xi32>, %[[N_ARG1:.*]]: memref<?x65536xi32>, %[[N_ARG2:.*]]: i32, %[[N_ARG3:.*]]: i32, %[[N_ARG4:.*]]: i32) kernel
+  // CHECK:     %[[N_Q:.*]] = memref.load %{{.*}}[%{{.*}}] : memref<4xi32>
+  // CHECK:     %[[N_IN:.*]] = memref.load %[[N_ARG1]]
+  // CHECK:     %[[N_ZERO:.*]] = arith.constant 0 : i32
+  // CHECK:     %[[N_GT:.*]] = arith.cmpi ugt, %[[N_IN]], %[[N_ZERO]] : i32
+  // CHECK:     %[[N_SUB:.*]] = arith.subi %[[N_Q]], %[[N_IN]] : i32
+  // CHECK:     %[[N_RES:.*]] = arith.select %[[N_GT]], %[[N_SUB]], %[[N_ZERO]] : i32
+  // CHECK:     memref.store %[[N_RES]], %[[N_ARG0]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+
   // CHECK: func.func @test_add_basic
   // CHECK: %[[C1:.*]] = arith.constant 1 : index
   // CHECK: %[[GRID:.*]] = arith.constant 1024 : index
@@ -121,6 +132,17 @@ module attributes {cheddar_gpu.params = #params} {
     cheddar_gpu.sub %out, %lhs, %rhs <{
       lhs_form = #eval,
       rhs_form = #eval,
+      out_form = #eval,
+      num_aux = 1 : i64
+    }> : memref<4x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_neg_basic
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_neg_w32_deg65536
+  func.func @test_neg_basic(%out: memref<4x65536xi32>, %in: memref<4x65536xi32>) {
+    cheddar_gpu.neg %out, %in <{
+      in_form = #eval,
       out_form = #eval,
       num_aux = 1 : i64
     }> : memref<4x65536xi32>
