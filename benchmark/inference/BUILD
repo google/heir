@@ -15,6 +15,18 @@ py_library(
 )
 
 py_library(
+    name = "records",
+    srcs = ["records.py"],
+    deps = [":registry"],
+)
+
+py_library(
+    name = "store",
+    srcs = ["store.py"],
+    deps = [":records"],
+)
+
+py_library(
     name = "test_helpers",
     testonly = True,
     srcs = ["test_helpers.py"],
@@ -27,6 +39,25 @@ py_test(
     deps = [
         ":registry",
         ":test_helpers",
+        "@abseil-py//absl/testing:absltest",
+    ],
+)
+
+py_test(
+    name = "records_test",
+    srcs = ["records_test.py"],
+    deps = [
+        ":records",
+        "@abseil-py//absl/testing:absltest",
+    ],
+)
+
+py_test(
+    name = "store_test",
+    srcs = ["store_test.py"],
+    deps = [
+        ":records",
+        ":store",
         "@abseil-py//absl/testing:absltest",
     ],
 )
