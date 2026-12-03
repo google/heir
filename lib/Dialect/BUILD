@@ -87,6 +87,16 @@ td_library(
     ],
 )
 
+td_library(
+    name = "common_constraints_td_files",
+    srcs = ["CommonConstraints.td"],
+    # include from the heir-root to enable fully-qualified include-paths
+    includes = ["../.."],
+    deps = [
+        "@llvm-project//mlir:OpBaseTdFiles",
+    ],
+)
+
 gentbl_cc_library(
     name = "op_interfaces_inc_gen",
     tbl_outs = {

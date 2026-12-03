@@ -48,20 +48,20 @@ defvar CheddarGPU_BinaryLimbRanges = (ins
 defvar CheddarGPU_AccumCommonAttrs = (ins
   OptionalAttr<CheddarGPU_LimbRangeAttr>:$out_limb_range,
   OptionalAttr<I64Attr>:$prime_offset,
-  OptionalAttr<CheddarGPU_NonNegI64Attr>:$num_aux
+  OptionalAttr<NonNegI64Attr>:$num_aux
 );
 
 defvar CheddarGPU_CPAccumAddCommonAttrs = (ins
   OptionalAttr<CheddarGPU_LimbRangeAttr>:$out_limb_range,
   OptionalAttr<I64Attr>:$prime_offset,
-  OptionalAttr<CheddarGPU_NonNegI64Attr>:$num_aux
+  OptionalAttr<NonNegI64Attr>:$num_aux
 );
 
 defvar CheddarGPU_PermuteAccumCommonAttrs = (ins
   DenseI64ArrayAttr:$galois_factors,
   OptionalAttr<CheddarGPU_LimbRangeAttr>:$out_limb_range,
   OptionalAttr<I64Attr>:$prime_offset,
-  OptionalAttr<CheddarGPU_NonNegI64Attr>:$num_aux
+  OptionalAttr<NonNegI64Attr>:$num_aux
 );
 
 defvar CheddarGPU_BinaryBuilders = [
@@ -151,7 +151,7 @@ class CheddarGPU_BinaryOpBase<string mnemonic, list<Trait> traits = [],
       Arg<CheddarGPU_PolyLike, "right-hand side operand">:$rhs
     ),
     !if(hasForms, CheddarGPU_BinaryForms, (ins)),
-    (ins OptionalAttr<CheddarGPU_NonNegI64Attr>:$num_aux)
+    (ins OptionalAttr<NonNegI64Attr>:$num_aux)
   );
 
   let results = (outs Variadic<CheddarGPU_PolyTensor>:$result);
@@ -200,7 +200,7 @@ class CheddarGPU_UnaryOpBase<string mnemonic, dag extraAttrs = (ins),
     !if(hasForms, CheddarGPU_UnaryForms, (ins)),
     extraAttrs,
     CheddarGPU_UnaryLimbRanges,
-    (ins OptionalAttr<CheddarGPU_NonNegI64Attr>:$num_aux)
+    (ins OptionalAttr<NonNegI64Attr>:$num_aux)
   );
 
   let builders = opBuilders;
@@ -263,7 +263,7 @@ class CheddarGPU_PairBinaryOpBase<string mnemonic, list<Trait> traits = []>
     ),
     CheddarGPU_BinaryForms,
     CheddarGPU_BinaryLimbRanges,
-    (ins OptionalAttr<CheddarGPU_NonNegI64Attr>:$num_aux)
+    (ins OptionalAttr<NonNegI64Attr>:$num_aux)
   );
 
   let assemblyFormat = [{
@@ -295,7 +295,7 @@ class CheddarGPU_PairUnaryOpBase<string mnemonic, dag extraAttrs = (ins), list<T
     !if(hasForms, CheddarGPU_UnaryForms, (ins)),
     extraAttrs,
     CheddarGPU_UnaryLimbRanges,
-    (ins OptionalAttr<CheddarGPU_NonNegI64Attr>:$num_aux)
+    (ins OptionalAttr<NonNegI64Attr>:$num_aux)
   );
 
   let assemblyFormat = [{
@@ -367,7 +367,7 @@ class CheddarGPU_PairAccumOpBase<string mnemonic, dag inOperands, dag accumAttrs
 
 def CheddarGPU_CopyOp : CheddarGPU_Op<"copy", [
     AllElementTypesMatch<["out", "in"]>,
-    CheddarGPU_SameDegree<["out", "in"]>,
+    SameDegree<["out", "in"]>,
     CheddarGPU_LimbRanges<[{{
       {"out_limb_range", getOutLimbRange(), {getOut()}},
       {"in_limb_range",  getInLimbRange(),  {getIn()}},
@@ -438,7 +438,7 @@ def CheddarGPU_AddConstOp : CheddarGPU_ConstOpBase<"add_const",
     (ins Arg<CheddarGPU_LimbVector, "per-limb constant buffer", [MemRead]>:$cst),
     (ins), [],
     [CheddarGPU_FormsMatch<["in_form", "out_form"]>,
-     CheddarGPU_PerLimbOf<"cst", "out">,
+     PerLimbOf<"cst", "out">,
      AllElementTypesMatch<["out", "cst"]>]> {
   let summary = "Pointwise addition of per-limb constants to a polynomial buffer";
   let description = [{
@@ -455,7 +455,7 @@ def CheddarGPU_SubConstOp : CheddarGPU_ConstOpBase<"sub_const",
     (ins Arg<CheddarGPU_LimbVector, "per-limb constant buffer", [MemRead]>:$cst),
     (ins), [],
     [CheddarGPU_FormsMatch<["in_form", "out_form"]>,
-     CheddarGPU_PerLimbOf<"cst", "out">,
+     PerLimbOf<"cst", "out">,
      AllElementTypesMatch<["out", "cst"]>]> {
   let summary = "Pointwise subtraction of per-limb constants from a polynomial buffer";
   let description = [{
@@ -472,7 +472,7 @@ def CheddarGPU_SubOppositeConstOp : CheddarGPU_ConstOpBase<"sub_opposite_const",
     (ins Arg<CheddarGPU_LimbVector, "per-limb constant buffer", [MemRead]>:$cst),
     (ins), [],
     [CheddarGPU_FormsMatch<["in_form", "out_form"]>,
-     CheddarGPU_PerLimbOf<"cst", "out">,
+     PerLimbOf<"cst", "out">,
      AllElementTypesMatch<["out", "cst"]>]> {
   let summary = "Pointwise subtraction of polynomial from per-limb constants";
   let description = [{
@@ -502,9 +502,9 @@ def CheddarGPU_MulConstOp : CheddarGPU_ConstOpBase<"mul_const",
     (ins Arg<CheddarGPU_LimbVector, "per-limb constant buffer", [MemRead]>:$cst),
     (ins
       OptionalAttr<I64Attr>:$prime_offset,
-      OptionalAttr<CheddarGPU_NonNegI64Attr>:$num_aux),
+      OptionalAttr<NonNegI64Attr>:$num_aux),
     [],
-    [CheddarGPU_PerLimbOf<"cst", "out">,
+    [PerLimbOf<"cst", "out">,
      AllElementTypesMatch<["out", "cst"]>],
     hasForms = 0> {
   let summary = "Pointwise Montgomery multiplication by per-limb constants";
@@ -525,7 +525,7 @@ def CheddarGPU_MulConstOp : CheddarGPU_ConstOpBase<"mul_const",
 def CheddarGPU_MulImaginaryUnitOp : CheddarGPU_ConstOpBase<"mul_imag_unit",
     (ins Arg<CheddarGPU_LimbVector, "per-limb imaginary unit table (psi^(N/2))", [MemRead]>:$i_unit),
     (ins), [],
-    [CheddarGPU_PerLimbOf<"i_unit", "out">,
+    [PerLimbOf<"i_unit", "out">,
      AllElementTypesMatch<["out", "i_unit"]>],
     hasForms = 0> {
   let summary = "Pointwise multiplication by imaginary unit in evaluation domain";
@@ -638,8 +638,8 @@ def CheddarGPU_CPAccumOp : CheddarGPU_AccumOpBase<"cp_accum",
     ),
     CheddarGPU_AccumCommonAttrs,
     [
-      CheddarGPU_SameCount<["ct_srcs", "common_srcs"]>,
-      CheddarGPU_NonEmpty<"ct_srcs">,
+      SameCount<["ct_srcs", "common_srcs"]>,
+      NonEmpty<"ct_srcs">,
       CheddarGPU_EachSameRingAs<"ct_srcs", "out">,
       CheddarGPU_Each2DTypeIs<"common_srcs", "out">,
       CheddarGPU_EachCoversOutCount<"ct_srcs", "out">,
@@ -671,8 +671,8 @@ def CheddarGPU_CPAccum2Op : CheddarGPU_PairAccumOpBase<"cp_accum_2",
     CheddarGPU_AccumCommonAttrs,
     [
       AllTypesMatch<["out_bx", "out_ax"]>,
-      CheddarGPU_SameCount<["ct_bx_srcs", "ct_ax_srcs", "common_srcs"]>,
-      CheddarGPU_NonEmpty<"ct_bx_srcs">,
+      SameCount<["ct_bx_srcs", "ct_ax_srcs", "common_srcs"]>,
+      NonEmpty<"ct_bx_srcs">,
       CheddarGPU_EachSameRingAs<"ct_bx_srcs", "out_bx">,
       CheddarGPU_EachSameRingAs<"ct_ax_srcs", "out_ax">,
       CheddarGPU_Each2DTypeIs<"common_srcs", "out_bx">,
@@ -703,8 +703,8 @@ def CheddarGPU_CPAccumAddOp : CheddarGPU_AccumOpBase<"cp_accum_add",
     CheddarGPU_CPAccumAddCommonAttrs,
     [
       AllTypesMatch<["out", "acc"]>,
-      CheddarGPU_SameCount<["ct_srcs", "common_srcs"]>,
-      CheddarGPU_NonEmpty<"ct_srcs">,
+      SameCount<["ct_srcs", "common_srcs"]>,
+      NonEmpty<"ct_srcs">,
       CheddarGPU_EachSameRingAs<"ct_srcs", "out">,
       CheddarGPU_Each2DTypeIs<"common_srcs", "out">,
       CheddarGPU_EachCoversOutCount<"ct_srcs", "out">,
@@ -736,8 +736,8 @@ def CheddarGPU_CPAccumAdd2Op : CheddarGPU_PairAccumOpBase<"cp_accum_add_2",
     CheddarGPU_CPAccumAddCommonAttrs,
     [
       AllTypesMatch<["out_bx", "out_ax", "acc_bx", "acc_ax"]>,
-      CheddarGPU_SameCount<["ct_bx_srcs", "ct_ax_srcs", "common_srcs"]>,
-      CheddarGPU_NonEmpty<"ct_bx_srcs">,
+      SameCount<["ct_bx_srcs", "ct_ax_srcs", "common_srcs"]>,
+      NonEmpty<"ct_bx_srcs">,
       CheddarGPU_EachSameRingAs<"ct_bx_srcs", "out_bx">,
       CheddarGPU_EachSameRingAs<"ct_ax_srcs", "out_ax">,
       CheddarGPU_Each2DTypeIs<"common_srcs", "out_bx">,
@@ -766,7 +766,7 @@ def CheddarGPU_PermuteOp : CheddarGPU_UnaryOpBase<"permute",
     (ins OptionalAttr<I64Attr>:$galois,
          UnitAttr:$conj), [],
     [
-      CheddarGPU_ExactlyOneOf<"galois", "conj">
+      ExactlyOneOf<"galois", "conj">
     ],
     hasForms = 0> {
   let summary = "Galois automorphism permutation in eval form";
@@ -792,7 +792,7 @@ def CheddarGPU_Permute2Op : CheddarGPU_PairUnaryOpBase<"permute_2",
     (ins OptionalAttr<I64Attr>:$galois,
          UnitAttr:$conj),
     [
-      CheddarGPU_ExactlyOneOf<"galois", "conj">
+      ExactlyOneOf<"galois", "conj">
     ],
     hasForms = 0> {
   let summary = "Galois automorphism permutation for two polynomials";
@@ -814,9 +814,9 @@ def CheddarGPU_PermuteAccumOp : CheddarGPU_AccumOpBase<"permute_accum",
     CheddarGPU_PermuteAccumCommonAttrs,
     [
       OptionalTypesMatchWith<"accumulator matches output type", "out", "acc", "$_self">,
-      CheddarGPU_SameCount<["srcs", "galois_factors"]>,
-      CheddarGPU_NonEmpty<"srcs">,
-      CheddarGPU_EachTypeIs<"srcs", "out">
+      SameCount<["srcs", "galois_factors"]>,
+      NonEmpty<"srcs">,
+      EachTypeIs<"srcs", "out">
     ]> {
   let summary = "Accumulate multiple Galois automorphism permutations";
   let description = [{
@@ -843,13 +843,13 @@ def CheddarGPU_PermuteAccum2Op : CheddarGPU_PairAccumOpBase<"permute_accum_2",
     CheddarGPU_PermuteAccumCommonAttrs,
     [
       AllTypesMatch<["out_bx", "out_ax"]>,
-      CheddarGPU_BothOrNeither<"acc_bx", "acc_ax">,
+      BothOrNeither<"acc_bx", "acc_ax">,
       OptionalTypesMatchWith<"acc_bx matches out_bx", "out_bx", "acc_bx", "$_self">,
       OptionalTypesMatchWith<"acc_ax matches out_ax", "out_ax", "acc_ax", "$_self">,
-      CheddarGPU_SameCount<["srcs_bx", "srcs_ax", "galois_factors"]>,
-      CheddarGPU_NonEmpty<"srcs_bx">,
-      CheddarGPU_EachTypeIs<"srcs_bx", "out_bx">,
-      CheddarGPU_EachTypeIs<"srcs_ax", "out_ax">
+      SameCount<["srcs_bx", "srcs_ax", "galois_factors"]>,
+      NonEmpty<"srcs_bx">,
+      EachTypeIs<"srcs_bx", "out_bx">,
+      EachTypeIs<"srcs_ax", "out_ax">
     ]> {
   let summary = "Accumulate multiple Galois automorphism permutations for two polynomials";
   let description = [{
@@ -886,7 +886,7 @@ class CheddarGPU_NTTOpBase<string mnemonic, list<Trait> traits = []>
       ], traits)>;
 
 def CheddarGPU_NTTOp : CheddarGPU_NTTOpBase<"ntt", [
-    CheddarGPU_Requires<"skip_copy_src", "static_cast<bool>(getSkipRange())",
+    Requires<"skip_copy_src", "static_cast<bool>(getSkipRange())",
                         "'skip_copy_src' requires 'skip_range' to be set">,
     CheddarGPU_OptionalSameRingAs<"skip_copy_src", "out">,
     CheddarGPU_SpanEndWithinDim0<"skip_range", "out">,
@@ -921,7 +921,7 @@ def CheddarGPU_NTTOp : CheddarGPU_NTTOpBase<"ntt", [
       OptionalAttr<CheddarGPU_SpanAttr>:$skip_range
     ),
     CheddarGPU_NTTCommonAttrs,
-    (ins DefaultValuedAttr<CheddarGPU_NonNegI64Attr, "0">:$skip_copy_in_offset)
+    (ins DefaultValuedAttr<NonNegI64Attr, "0">:$skip_copy_in_offset)
   );
 
   let assemblyFormat = [{
@@ -949,8 +949,8 @@ def CheddarGPU_NTTOp : CheddarGPU_NTTOpBase<"ntt", [
 def CheddarGPU_INTTOp : CheddarGPU_NTTOpBase<"intt", [
     PredOpTrait<"'cst' is present iff epilogue is not 'none'",
       CPred<"static_cast<bool>(getCst()) == ($epilogue != ::mlir::heir::cheddar_gpu::INTTEpilogue::None)">>,
-    CheddarGPU_OptionalElemTypeMatches<"cst", "out">,
-    CheddarGPU_OptionalDimEquals<"cst", 0, CheddarGPU_INTTLimbCount<"out">.result,
+    OptionalElemTypeMatches<"cst", "out">,
+    OptionalDimEquals<"cst", 0, CheddarGPU_INTTLimbCount<"out">.result,
                                  "'cst' (if present) length matches active limb count">,
     CheddarGPU_InSplitWithinLimbCount<"out">,
     CheddarGPU_InSplitFitsInput<"in", "out">,
@@ -1020,19 +1020,19 @@ def CheddarGPU_INTTOp : CheddarGPU_NTTOpBase<"intt", [
 
 def CheddarGPU_BConvOp : CheddarGPU_Op<"bconv", [
     AllElementTypesMatch<["out", "in", "table"]>,
-    CheddarGPU_SameDegree<["out", "in"]>,
+    SameDegree<["out", "in"]>,
     CheddarGPU_LimbRanges<[{{
       {"out_limb_range", getOutLimbRange(), {getOut()}},
       {"in_limb_range",  getInLimbRange(),  {getIn()}},
     } }]>,
-    CheddarGPU_DimEquals<"table", 1, CheddarGPU_InCount<"in">.result,
+    DimEquals<"table", 1, CheddarGPU_InCount<"in">.result,
                          "'table' source length matches active limb count of 'in'">,
     CheddarGPU_SpanEndWithin<"skip_range", CheddarGPU_OutCount<"out">.result,
                              "end of 'skip_range' is within active limb count of 'out'">,
-    CheddarGPU_DimEquals<"table", 0,
+    DimEquals<"table", 0,
                          CheddarGPU_OutCount<"out">.result # " - " # CheddarGPU_SpanLen<"skip_range">.result,
                          "'table' destination length matches active limb count of 'out' minus skipped limbs">,
-    CheddarGPU_OptionalArrayMatchesDim<"dst_primes", "table", 0>,
+    OptionalArrayMatchesDim<"dst_primes", "table", 0>,
   ]> {
   let summary = "Approximate basis conversion (BConv) of polynomial buffers";
   let description = [{
@@ -1100,12 +1100,12 @@ def CheddarGPU_PseudoModUpOp
 }
 
 def CheddarGPU_ModUpOp : CheddarGPU_Op<"mod_up", [
-    CheddarGPU_NonEmpty<"outs">,
+    NonEmpty<"outs">,
     VariadicAllTypesMatch<"outs">,
     CheddarGPU_EachSameRingAs<"outs", "in">,
     CheddarGPU_LevelOrSentinel<
         "::llvm::cast<::mlir::MemRefType>((*$outs.begin()).getType()).getDimSize(0) == "
-        # CheddarGPU_Dim<"in", 0>.result # " + 1",
+        # Dim<"in", 0>.result # " + 1",
         "'outs' has one more limb than 'in'">,
   ]> {
   let summary = "ModUp basis extension: expands polynomial across beta destination buffers";
@@ -1129,8 +1129,8 @@ def CheddarGPU_ModUpOp : CheddarGPU_Op<"mod_up", [
 }
 
 def CheddarGPU_ModDownOp : CheddarGPU_ModSwitchOpBase<"mod_down", I64Attr, [
-    CheddarGPU_SameDegree<["out", "in"]>,
-    CheddarGPU_DimRel<"out", 0, "<", "in", 0, "'out' has fewer limbs than 'in'">,
+    SameDegree<["out", "in"]>,
+    DimRel<"out", 0, "<", "in", 0, "'out' has fewer limbs than 'in'">,
   ]> {
   let summary = "ModDown modulus switching: drops auxiliary primes P";
   let description = [{
@@ -1140,8 +1140,8 @@ def CheddarGPU_ModDownOp : CheddarGPU_ModSwitchOpBase<"mod_down", I64Attr, [
   }];
 }
 
-def CheddarGPU_RescaleOp : CheddarGPU_ModSwitchOpBase<"rescale", CheddarGPU_PosI64Attr, [
-    CheddarGPU_SameDegree<["out", "in"]>,
+def CheddarGPU_RescaleOp : CheddarGPU_ModSwitchOpBase<"rescale", PosI64Attr, [
+    SameDegree<["out", "in"]>,
   ]> {
   let summary = "Rescale modulus switching: drops terminal/main prime(s) from level to level - 1";
   let description = [{
@@ -1151,8 +1151,8 @@ def CheddarGPU_RescaleOp : CheddarGPU_ModSwitchOpBase<"rescale", CheddarGPU_PosI
   }];
 }
 
-def CheddarGPU_ModDownRescaleOp : CheddarGPU_ModSwitchOpBase<"mod_down_rescale", CheddarGPU_PosI64Attr, [
-    CheddarGPU_SameDegree<["out", "in"]>,
+def CheddarGPU_ModDownRescaleOp : CheddarGPU_ModSwitchOpBase<"mod_down_rescale", PosI64Attr, [
+    SameDegree<["out", "in"]>,
   ]> {
   let summary = "Combined ModDown and Rescale modulus switching";
   let description = [{
@@ -1170,14 +1170,14 @@ class CheddarGPU_ModDownEpilogueOpBase<string mnemonic, dag inputOperand, string
         AttrSizedOperandSegments,
         CheddarGPU_PadRangeWithinDest,
         PredOpTrait<"'src2' (if present) covers the pad range",
-          CPred<"!getSrc2() || " # CheddarGPU_Dim<"src2", 0>.result
+          CPred<"!getSrc2() || " # Dim<"src2", 0>.result
                 # " >= static_cast<int64_t>($pad_end - $pad_start + " # src2Offset # ")">>,
-        CheddarGPU_Requires<"src2_padding", "static_cast<bool>(getSrc2())",
+        Requires<"src2_padding", "static_cast<bool>(getSrc2())",
                             "'src2_padding' requires 'src2' to be set">,
         PredOpTrait<"'src2_padding' (if present) covers the pad range",
-          CPred<"!getSrc2Padding() || " # CheddarGPU_Dim<"src2_padding", 0>.result
+          CPred<"!getSrc2Padding() || " # Dim<"src2_padding", 0>.result
                 # " >= static_cast<int64_t>($pad_end - $pad_start)">>,
-        CheddarGPU_PerLimbOf<"inv_prime_prod", "out">,
+        PerLimbOf<"inv_prime_prod", "out">,
         CheddarGPU_OptionalSameRingAs<"src2", "out">,
       ], traits)> {
   let arguments = !con(
@@ -1189,8 +1189,8 @@ class CheddarGPU_ModDownEpilogueOpBase<string mnemonic, dag inputOperand, string
       Arg<CheddarGPU_LimbVector, "per-limb inv_prime_prod constants memref<LxiW>", [MemRead]>:$inv_prime_prod,
       Arg<Optional<CheddarGPU_PolyBuffer>, "optional src2 buffer", [MemRead]>:$src2,
       Arg<Optional<CheddarGPU_LimbVector>, "optional src2_padding constants", [MemRead]>:$src2_padding,
-      CheddarGPU_NonNegI64Attr:$pad_start,
-      CheddarGPU_NonNegI64Attr:$pad_end
+      NonNegI64Attr:$pad_start,
+      NonNegI64Attr:$pad_end
     ),
     extraAttrs
   );
@@ -1228,7 +1228,7 @@ def CheddarGPU_NTTModDownOp : CheddarGPU_ModDownEpilogueOpBase<"ntt_mod_down",
       `:` functional-type(operands, results)
     }],
     (ins
-      DefaultValuedAttr<CheddarGPU_NonNegI64Attr, "0">:$src2_offset,
+      DefaultValuedAttr<NonNegI64Attr, "0">:$src2_offset,
       DefaultValuedAttr<I64Attr, "0">:$prime_offset,
       OptionalAttr<DenseI64ArrayAttr>:$prime_indices
     ),
@@ -1236,7 +1236,7 @@ def CheddarGPU_NTTModDownOp : CheddarGPU_ModDownEpilogueOpBase<"ntt_mod_down",
       AllTypesMatch<["out", "ntt_in"]>,
       PredOpTrait<"'prime_indices' (if set) has one entry per limb of 'out'",
         CPred<"!$prime_indices || static_cast<int64_t>($prime_indices->size()) == "
-              # CheddarGPU_Dim<"out", 0>.result>>,
+              # Dim<"out", 0>.result>>,
     ],
     "$src2_offset"> {
   let summary = "Fused Forward NTT and ModDown epilogue";
@@ -1264,16 +1264,16 @@ class CheddarGPU_KeySwitchOpBase<string mnemonic, dag inputOperands, dag extraAt
     : CheddarGPU_Op<mnemonic, !listconcat([
         AttrSizedOperandSegments,
         AllTypesMatch<["out_bx", "out_ax"]>,
-        CheddarGPU_NonEmpty<"evk_bx">,
-        CheddarGPU_SameCount<["evk_bx", "evk_ax"]>,
+        NonEmpty<"evk_bx">,
+        SameCount<["evk_bx", "evk_ax"]>,
         VariadicAllTypesMatch<"evk_bx">,
         VariadicAllTypesMatch<"evk_ax">,
         AllMatchSameOperatorTrait<["evk_bx", "evk_ax"],
                                   "(*$_self.begin()).getType()", "type">,
         CheddarGPU_EachSameRingAs<"evk_bx", "out_bx">,
         CheddarGPU_EachSameRingAs<"evk_ax", "out_bx">,
-        CheddarGPU_EachDimAtLeast<"evk_bx", 0, "out_bx", 0>,
-        CheddarGPU_EachDimAtLeast<"evk_ax", 0, "out_bx", 0>,
+        EachDimAtLeast<"evk_bx", 0, "out_bx", 0>,
+        EachDimAtLeast<"evk_ax", 0, "out_bx", 0>,
       ], traits)> {
   let arguments = !con(
     (ins
@@ -1292,7 +1292,7 @@ class CheddarGPU_KeySwitchOpBase<string mnemonic, dag inputOperands, dag extraAt
 
 // KeySwitch operations on degree-1 ciphertext (key_switch, hrot, hconj).
 class CheddarGPU_CiphertextKeySwitchOpBase<string mnemonic, dag extraAttrs = (ins),
-                                           list<Trait> traits = [], Attr levelAttr = CheddarGPU_NonNegI64Attr>
+                                           list<Trait> traits = [], Attr levelAttr = NonNegI64Attr>
     : CheddarGPU_KeySwitchOpBase<mnemonic,
         /*inputOperands=*/(ins
           Arg<CheddarGPU_PolyBuffer, "input in_bx buffer", [MemRead]>:$in_bx,
@@ -1310,7 +1310,7 @@ class CheddarGPU_CiphertextKeySwitchOpBase<string mnemonic, dag extraAttrs = (in
 
 // Relinearize operations on degree-2 ciphertext (relinearize, relinearize_rescale).
 class CheddarGPU_RelinearizeOpBase<string mnemonic, list<Trait> traits = [],
-                                   Attr levelAttr = CheddarGPU_NonNegI64Attr>
+                                   Attr levelAttr = NonNegI64Attr>
     : CheddarGPU_KeySwitchOpBase<mnemonic,
         /*inputOperands=*/(ins
           Arg<CheddarGPU_PolyBuffer, "input in_bx buffer", [MemRead]>:$in_bx,
@@ -1334,12 +1334,12 @@ def CheddarGPU_KeySwitchNoModDownOp : CheddarGPU_KeySwitchOpBase<"key_switch_no_
     (ins),
     [
       AllElementTypesMatch<["out_bx", "in"]>,
-      CheddarGPU_SameDegree<["out_bx", "in"]>,
-      CheddarGPU_DimRel<"out_bx", 0, ">", "in", 0,
+      SameDegree<["out_bx", "in"]>,
+      DimRel<"out_bx", 0, ">", "in", 0,
           "'out_bx' has more limbs than 'in'">,
       OptionalTypesMatchWith<"in_bx type matches in", "in", "in_bx", "$_self">,
       OptionalTypesMatchWith<"in_ax type matches in", "in", "in_ax", "$_self">,
-      CheddarGPU_LevelOrSentinel<CheddarGPU_Dim<"out_bx", 0>.result # " == 2", "'out_bx' has 2 limbs">,
+      CheddarGPU_LevelOrSentinel<Dim<"out_bx", 0>.result # " == 2", "'out_bx' has 2 limbs">,
     ],
     I64Attr> {
   let summary = "Key switch without ModDown: ModUp + CPAccum + p_prod addition";
@@ -1362,7 +1362,7 @@ def CheddarGPU_KeySwitchNoModDownOp : CheddarGPU_KeySwitchOpBase<"key_switch_no_
 
 def CheddarGPU_KeySwitchOp
     : CheddarGPU_CiphertextKeySwitchOpBase<"key_switch", (ins), [
-        CheddarGPU_LevelOrSentinel<CheddarGPU_Dim<"out_bx", 0>.result # " == 1", "'out_bx' has 1 limb">,
+        CheddarGPU_LevelOrSentinel<Dim<"out_bx", 0>.result # " == 1", "'out_bx' has 1 limb">,
       ], I64Attr> {
   let summary = "KeySwitch with ModDown";
   let description = [{
@@ -1376,7 +1376,7 @@ def CheddarGPU_KeySwitchOp
 def CheddarGPU_RelinearizeOp
     : CheddarGPU_RelinearizeOpBase<"relinearize", [
         AllTypesMatch<["out_bx", "in_bx", "in_ax", "in_rx"]>,
-      ], CheddarGPU_NonNegI64Attr> {
+      ], NonNegI64Attr> {
   let summary = "Relinearize degree-2 ciphertext";
   let description = [{
     Relinearizes degree-2 ciphertext `(in_bx, in_ax, in_rx)` using relinearization key
@@ -1389,12 +1389,12 @@ def CheddarGPU_RelinearizeRescaleOp
     : CheddarGPU_RelinearizeOpBase<"relinearize_rescale", [
         AllTypesMatch<["in_bx", "in_ax", "in_rx"]>,
         AllElementTypesMatch<["out_bx", "in_bx"]>,
-        CheddarGPU_SameDegree<["out_bx", "in_bx"]>,
-        CheddarGPU_DimRel<"out_bx", 0, "<", "in_bx", 0,
+        SameDegree<["out_bx", "in_bx"]>,
+        DimRel<"out_bx", 0, "<", "in_bx", 0,
             "'out_bx' has fewer limbs than 'in_bx'">,
-        CheddarGPU_EachDimAtLeast<"evk_bx", 0, "in_bx", 0>,
-        CheddarGPU_EachDimAtLeast<"evk_ax", 0, "in_bx", 0>,
-      ], CheddarGPU_PosI64Attr> {
+        EachDimAtLeast<"evk_bx", 0, "in_bx", 0>,
+        EachDimAtLeast<"evk_ax", 0, "in_bx", 0>,
+      ], PosI64Attr> {
   let summary = "Combined Relinearize and Rescale";
   let description = [{
     Relinearizes degree-2 ciphertext `(in_bx, in_ax, in_rx)` at `level` and rescales down to `level - 1`.
@@ -1406,7 +1406,7 @@ def CheddarGPU_HRotOp : CheddarGPU_CiphertextKeySwitchOpBase<"hrot",
     (ins
       I64Attr:$rot_dist,
       OptionalAttr<I64Attr>:$galois
-    ), [], CheddarGPU_NonNegI64Attr> {
+    ), [], NonNegI64Attr> {
   let summary = "Homomorphic slot rotation";
   let description = [{
     Rotates ciphertext `(in_bx, in_ax)` by `rot_dist` (or corresponding `galois` element) using
@@ -1417,7 +1417,7 @@ def CheddarGPU_HRotOp : CheddarGPU_CiphertextKeySwitchOpBase<"hrot",
 
 def CheddarGPU_HConjOp
     : CheddarGPU_CiphertextKeySwitchOpBase<"hconj", (ins), [],
-          CheddarGPU_NonNegI64Attr> {
+          NonNegI64Attr> {
   let summary = "Homomorphic complex conjugation";
   let description = [{
     Conjugates ciphertext `(in_bx, in_ax)` using conjugation evaluation key `(evk_bx, evk_ax)`.
@@ -1437,7 +1437,7 @@ def CheddarGPU_HRotAddOp : CheddarGPU_KeySwitchOpBase<"hrot_add",
       OptionalAttr<I64Attr>:$galois
     ),
     [AllTypesMatch<["out_bx", "in1_bx", "in1_ax", "in2_bx", "in2_ax"]>],
-    CheddarGPU_NonNegI64Attr> {
+    NonNegI64Attr> {
   let summary = "Homomorphic rotation followed by ciphertext addition";
   let description = [{
     Rotates ciphertext `(in1_bx, in1_ax)` and adds `(in2_bx, in2_ax)` into `(out_bx, out_ax)`.
@@ -1457,8 +1457,8 @@ def CheddarGPU_HRotAddOp : CheddarGPU_KeySwitchOpBase<"hrot_add",
 
 def CheddarGPU_ModUpToMaxOp : CheddarGPU_Op<"mod_up_to_max", [
     AllElementTypesMatch<["out", "in"]>,
-    CheddarGPU_SameDegree<["out", "in"]>,
-    CheddarGPU_DimAtLeast<"in", 0, 1>,
+    SameDegree<["out", "in"]>,
+    DimAtLeast<"in", 0, 1>,
     CheddarGPU_LimbRanges<[{ {
       {"out_limb_range", getOutLimbRange(), {getOut()}},
     } }]>,
@@ -1477,7 +1477,7 @@ def CheddarGPU_ModUpToMaxOp : CheddarGPU_Op<"mod_up_to_max", [
       Arg<CheddarGPU_PolyBuffer, "source polynomial buffer", [MemRead]>:$in,
       OptionalAttr<CheddarGPU_LimbRangeAttr>:$out_limb_range,
       OptionalAttr<I64Attr>:$prime_offset,
-      OptionalAttr<CheddarGPU_NonNegI64Attr>:$num_aux
+      OptionalAttr<NonNegI64Attr>:$num_aux
   );
 }
 
@@ -1505,7 +1505,7 @@ class CheddarGPU_BootOpBase<string mnemonic, Type polyBufferType = CheddarGPU_Po
     : CheddarGPU_Op<mnemonic, !listconcat([
         AllTypesMatch<["out_bx", "out_ax"]>,
         AllTypesMatch<["in_bx", "in_ax"]>,
-        CheddarGPU_SameDegree<["out_bx", "in_bx"]>,
+        SameDegree<["out_bx", "in_bx"]>,
         CheddarGPU_NumSlotsFitDegree<"out_bx">,
       ], traits)> {
   dag baseArguments = (ins
@@ -1532,12 +1532,12 @@ class CheddarGPU_BootOpBase<string mnemonic, Type polyBufferType = CheddarGPU_Po
 
 def CheddarGPU_HoistBSFusedOp : CheddarGPU_Op<"hoist_bs_fused", [
     AttrSizedOperandSegments,
-    CheddarGPU_SameCount<["out_bx", "out_ax", "galois_factors", "evk_num_q"]>,
-    CheddarGPU_CountInRange<"out_bx", 1, 8>,
-    CheddarGPU_CountInRange<"mod_up", 1, 8>,
+    SameCount<["out_bx", "out_ax", "galois_factors", "evk_num_q"]>,
+    CountInRange<"out_bx", 1, 8>,
+    CountInRange<"mod_up", 1, 8>,
     CheddarGPU_LimbCountEqualsNumQPlusNumAux<"out_bx">,
     PredOpTrait<"dim 0 of 'in_bx_pseudo_modup' is >= num_q",
-      CPred<CheddarGPU_Dim<"in_bx_pseudo_modup", 0>.result # " >= static_cast<int64_t>($num_q)">>,
+      CPred<Dim<"in_bx_pseudo_modup", 0>.result # " >= static_cast<int64_t>($num_q)">>,
     PredOpTrait<"all elements of 'evk_num_q' are >= num_q",
       CPred<"::llvm::all_of($evk_num_q, [&](int64_t v) { return v >= static_cast<int64_t>($num_q); })">>,
     VariadicAllTypesMatch<"out_bx">,
@@ -1562,9 +1562,9 @@ def CheddarGPU_HoistBSFusedOp : CheddarGPU_Op<"hoist_bs_fused", [
     DenseI64ArrayAttr:$galois_factors,
     DenseI64ArrayAttr:$evk_byte_offsets,
     DenseI64ArrayAttr:$evk_num_q,
-    CheddarGPU_PosI64Attr:$num_q,
-    CheddarGPU_NonNegI64Attr:$num_aux,
-    CheddarGPU_NonNegI64Attr:$prime_offset
+    PosI64Attr:$num_q,
+    NonNegI64Attr:$num_aux,
+    NonNegI64Attr:$prime_offset
   );
 
   let assemblyFormat = [{
@@ -1577,10 +1577,10 @@ def CheddarGPU_HoistBSFusedOp : CheddarGPU_Op<"hoist_bs_fused", [
 
 def CheddarGPU_HoistGSFusedOp : CheddarGPU_Op<"hoist_gs_fused", [
     AttrSizedOperandSegments,
-    CheddarGPU_SameCount<["out_bx", "out_ax"]>,
-    CheddarGPU_SameCount<["in_bx", "in_ax"]>,
-    CheddarGPU_CountInRange<"out_bx", 1, 8>,
-    CheddarGPU_CountInRange<"in_bx", 1, 8>,
+    SameCount<["out_bx", "out_ax"]>,
+    SameCount<["in_bx", "in_ax"]>,
+    CountInRange<"out_bx", 1, 8>,
+    CountInRange<"in_bx", 1, 8>,
     CheddarGPU_LimbCountEqualsNumQPlusNumAux<"out_bx">,
     VariadicAllTypesMatch<"out_bx">,
     VariadicAllTypesMatch<"out_ax">,
@@ -1602,9 +1602,9 @@ def CheddarGPU_HoistGSFusedOp : CheddarGPU_Op<"hoist_gs_fused", [
     Arg<Variadic<CheddarGPU_PolyBuffer>, "input ax baby-step ciphertexts", [MemRead]>:$in_ax,
     Arg<CheddarGPU_ByteSlab, "plaintext constants slab buffer", [MemRead]>:$consts_slab,
     CheddarGPU_PtWordOffsetsAttr:$pt_word_offsets,
-    CheddarGPU_PosI64Attr:$num_q,
-    CheddarGPU_NonNegI64Attr:$num_aux,
-    CheddarGPU_NonNegI64Attr:$prime_offset,
+    PosI64Attr:$num_q,
+    NonNegI64Attr:$num_aux,
+    NonNegI64Attr:$prime_offset,
     I64Attr:$pt_limbs
   );
 
@@ -1625,9 +1625,9 @@ def CheddarGPU_EvalModOp : CheddarGPU_Op<"eval_mod", [
     AllTypesMatch<["out_bx", "out_ax"]>,
     AllTypesMatch<["in_bx", "in_ax"]>,
     AllElementTypesMatch<["out_bx", "in_bx"]>,
-    CheddarGPU_SameDegree<["out_bx", "in_bx"]>,
+    SameDegree<["out_bx", "in_bx"]>,
     PredOpTrait<"'relin_evk_byte_offset' is within 'evk_slab'",
-      CPred<"$relin_evk_byte_offset < " # CheddarGPU_Dim<"evk_slab", 0>.result>>,
+      CPred<"$relin_evk_byte_offset < " # Dim<"evk_slab", 0>.result>>,
   ]> {
   let summary = "Homomorphic modular reduction for CKKS bootstrapping";
   let description = [{
@@ -1640,26 +1640,26 @@ def CheddarGPU_EvalModOp : CheddarGPU_Op<"eval_mod", [
 
   let arguments = !con(
     (ins
-      Arg<CheddarGPU_StaticMemRefOfRank<[I32, I64], 2,
+      Arg<StaticMemRefOfRank<[I32, I64], 2,
               "statically shaped 2D polynomial buffer",
               [IsNthDimSizeIsOneOfPred<0, [CheddarGPU_EvalModOutLimbs]>]>,
           "destination out_bx buffer", [MemWrite]>:$out_bx,
-      Arg<CheddarGPU_StaticMemRefOfRank<[I32, I64], 2,
+      Arg<StaticMemRefOfRank<[I32, I64], 2,
               "statically shaped 2D polynomial buffer",
               [IsNthDimSizeIsOneOfPred<0, [CheddarGPU_EvalModOutLimbs]>]>,
           "destination out_ax buffer", [MemWrite]>:$out_ax,
-      Arg<CheddarGPU_StaticMemRefOfRank<[I32, I64], 2,
+      Arg<StaticMemRefOfRank<[I32, I64], 2,
               "statically shaped 2D polynomial buffer",
               [IsNthDimSizeIsOneOfPred<0, [CheddarGPU_EvalModInLimbs]>]>,
           "input in_bx buffer", [MemRead]>:$in_bx,
-      Arg<CheddarGPU_StaticMemRefOfRank<[I32, I64], 2,
+      Arg<StaticMemRefOfRank<[I32, I64], 2,
               "statically shaped 2D polynomial buffer",
               [IsNthDimSizeIsOneOfPred<0, [CheddarGPU_EvalModInLimbs]>]>,
           "input in_ax buffer", [MemRead]>:$in_ax,
       Arg<CheddarGPU_ByteSlab, "evaluation key byte slab", [MemRead]>:$evk_slab,
-      ConfinedAttr<I64Attr, [IntNonNegative, CheddarGPU_IntMultipleOf<8>]>:$relin_evk_byte_offset,
+      ConfinedAttr<I64Attr, [IntNonNegative, IntMultipleOf<8>]>:$relin_evk_byte_offset,
       ConfinedAttr<I64Attr, [IntMinValue<CheddarGPU_EvalModInLimbs>]>:$relin_evk_num_q,
-      CheddarGPU_PosI64Attr:$relin_evk_beta
+      PosI64Attr:$relin_evk_beta
     ),
     (ins OptionalAttr<CheddarGPU_ParamsAttr>:$params)
   );
@@ -1700,8 +1700,8 @@ defvar CheddarGPU_BootMaxInLimbs = 14;
 def CheddarGPU_BootOp : CheddarGPU_BootOpBase<"boot",
     CheddarGPU_PolyBuffer64,
     [
-      CheddarGPU_DimInRange<"out_bx", 0, 1, CheddarGPU_BootMaxOutLimbs>,
-      CheddarGPU_DimInRange<"in_bx", 0, 1, CheddarGPU_BootMaxInLimbs>,
+      DimInRange<"out_bx", 0, 1, CheddarGPU_BootMaxOutLimbs>,
+      DimInRange<"in_bx", 0, 1, CheddarGPU_BootMaxInLimbs>,
     ]> {
   let summary = "High-level bootstrapping operation for CKKS ciphertext";
   let description = [{

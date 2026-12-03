@@ -46,6 +46,7 @@ td_library(
     ],
     includes = ["../../../.."],
     deps = [
+        "@heir//lib/Dialect:common_constraints_td_files",
         "@llvm-project//mlir:BuiltinDialectTdFiles",
         "@llvm-project//mlir:DestinationStyleOpInterfaceTdFiles",
         "@llvm-project//mlir:OpBaseTdFiles",
