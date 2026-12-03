@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -12,7 +13,9 @@
 #include "lib/Dialect/CheddarGPU/IR/CheddarGPUAttributes.h"
 #include "lib/Dialect/CheddarGPU/IR/CheddarGPUDialect.h"
 #include "lib/Dialect/CheddarGPU/IR/CheddarGPUOps.h"
+#include "llvm/include/llvm/ADT/ArrayRef.h"             // from @llvm-project
 #include "llvm/include/llvm/ADT/STLFunctionalExtras.h"  // from @llvm-project
+#include "llvm/include/llvm/ADT/SmallVector.h"          // from @llvm-project
 #include "llvm/include/llvm/Support/FormatVariadic.h"   // from @llvm-project
 #include "llvm/include/llvm/Support/MathExtras.h"       // from @llvm-project
 #include "mlir/include/mlir/Dialect/Arith/IR/Arith.h"   // from @llvm-project
@@ -28,8 +31,13 @@
 #include "mlir/include/mlir/IR/BuiltinTypeInterfaces.h"  // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinTypes.h"           // from @llvm-project
 #include "mlir/include/mlir/IR/Diagnostics.h"            // from @llvm-project
+#include "mlir/include/mlir/IR/Location.h"               // from @llvm-project
 #include "mlir/include/mlir/IR/MLIRContext.h"            // from @llvm-project
+#include "mlir/include/mlir/IR/Operation.h"              // from @llvm-project
 #include "mlir/include/mlir/IR/PatternMatch.h"           // from @llvm-project
+#include "mlir/include/mlir/IR/Types.h"                  // from @llvm-project
+#include "mlir/include/mlir/IR/Value.h"                  // from @llvm-project
+#include "mlir/include/mlir/IR/ValueRange.h"             // from @llvm-project
 #include "mlir/include/mlir/Interfaces/DestinationStyleOpInterface.h"  // from @llvm-project
 #include "mlir/include/mlir/Pass/Pass.h"              // from @llvm-project
 #include "mlir/include/mlir/Support/LLVM.h"           // from @llvm-project
@@ -47,67 +55,91 @@ namespace {
 
 constexpr int64_t kBlockDim = 256;
 
-// Generic binary elementwise helper
-template <typename OpTy>
-static LogicalResult rewriteBinaryElementwiseOp(
-    OpTy op, PatternRewriter& rewriter, StringRef opName,
-    llvm::function_ref<Value(ImplicitLocOpBuilder& b, Value lhs, Value rhs,
-                             Value q)>
-        computeFn) {
-  auto dstOp = dyn_cast<DestinationStyleOpInterface>(op.getOperation());
-  if (!dstOp) {
-    return op.emitOpError(
-        "All cheddar_gpu elementwise binary ops must implement "
-        "DestinationStyleOpInterface");
+struct ElementwiseLaunchInfo {
+  // Number of limbs in the output polynomial buffer (main + aux).
+  int64_t outCount;
+  // Polynomial degree N (power of 2) from module params.
+  int64_t degree;
+  // Prime/element bitwidth (32 or 64) from module params.
+  uint32_t word;
+  // Total number of primes (ter + main + aux) in @__cheddar_primes.
+  size_t totalLimbs;
+  // Number of non-auxiliary (Q) limbs in the output buffer.
+  int64_t numQ;
+  // Starting index of auxiliary primes in @__cheddar_primes (ter + main).
+  int64_t auxStart;
+  // Total GPU threads launched for the 1-D grid (outCount * degree).
+  int64_t totalThreads;
+  // Integer element type of the polynomial buffers (i32 or i64).
+  Type elemType;
+};
+
+struct LimbCoordAndPrime {
+  // Limb index in [0, outCount) within the local operand memrefs.
+  Value localLimbIndex;
+  // Coefficient index in [0, degree) within the polynomial limb.
+  Value coeffIndex;
+  // Modulus q loaded from @__cheddar_primes for this thread's limb.
+  Value q;
+};
+
+static FailureOr<ElementwiseLaunchInfo> extractElementwiseInfo(
+    Operation* op, Type outBufType, std::optional<int64_t> numAuxAttr) {
+  if (auto dstOp = dyn_cast<DestinationStyleOpInterface>(op)) {
+    if (!dstOp.hasPureBufferSemantics()) {
+      return op->emitOpError(
+          "requires buffer operands; run --one-shot-bufferize before "
+          "--cheddar-gpu-to-gpu");
+    }
   }
-  if (!dstOp.hasPureBufferSemantics()) {
-    return op.emitOpError(
-        "requires buffer operands; run --one-shot-bufferize before "
-        "--cheddar-gpu-to-gpu");
+
+  auto outType = dyn_cast<MemRefType>(outBufType);
+  if (!outType) {
+    return op->emitOpError("requires memref operands");
   }
 
   auto modParams = getModuleParams(op);
-  if (!modParams) return op.emitOpError("missing cheddar_gpu.params on module");
+  if (!modParams) {
+    return op->emitOpError("missing cheddar_gpu.params on module");
+  }
 
-  auto outType = cast<MemRefType>(op.getOut().getType());
   int64_t outCount = outType.getDimSize(0);
   int64_t degree = modParams->degree;
   uint32_t word = modParams->word;
   size_t totalLimbs = modParams->params.getNumLimbs();
 
   if (outType.getRank() != 2 || outType.getDimSize(1) != degree) {
-    return op.emitOpError(llvm::formatv(
+    return op->emitOpError(llvm::formatv(
         "operand degree ({0}) does not match module params degree ({1})",
         outType.getRank() == 2 ? outType.getDimSize(1) : -1, degree));
   }
   if (outType.getElementTypeBitWidth() != word) {
-    return op.emitOpError(llvm::formatv(
+    return op->emitOpError(llvm::formatv(
         "operand bitwidth ({0}) does not match module params word ({1})",
         outType.getElementTypeBitWidth(), word));
   }
   // The memoized kernel takes identity-layout memrefs in the default memory
   // space, so an operand with any other layout (e.g. the result of a
-  // memref.subview) or memory space would not match its signature.
-  // AllTypesMatch guarantees that lhs and rhs have the same type as out.
+  // memref.subview) or memory space would not match its signature. The ops'
+  // AllTypesMatch constraints give every polynomial buffer this same type.
   if (!outType.getLayout().isIdentity() || outType.getMemorySpace()) {
-    return op.emitOpError()
+    return op->emitOpError()
            << "requires operands with an identity layout in the default "
               "memory space, but got "
            << outType;
   }
 
-  int64_t numAux = 0;
-  if (auto numAuxAttr = op.getNumAux()) numAux = *numAuxAttr;
+  int64_t numAux = numAuxAttr.value_or(0);
   int64_t alpha = static_cast<int64_t>(modParams->params.getAux().size());
   int64_t numQ = outCount - numAux;
   int64_t auxStart = static_cast<int64_t>(totalLimbs) - alpha;
   if (numAux > alpha) {
-    return op.emitOpError(llvm::formatv(
+    return op->emitOpError(llvm::formatv(
         "num_aux ({0}) exceeds module params aux limb count ({1})", numAux,
         alpha));
   }
   if (numQ > auxStart) {
-    return op.emitOpError(llvm::formatv(
+    return op->emitOpError(llvm::formatv(
         "main limb count ({0}) exceeds module params ter + main limb count "
         "({1})",
         numQ, auxStart));
@@ -118,12 +150,12 @@ static LogicalResult rewriteBinaryElementwiseOp(
   // multiplying outCount * degree to avoid signed int64_t overflow.
   constexpr int64_t kMaxI32 = std::numeric_limits<int32_t>::max();
   if (outCount <= 0 || outCount > kMaxI32 || degree <= 0 || degree > kMaxI32) {
-    return op.emitOpError(
+    return op->emitOpError(
         "elements or total threads exceed 32-bit signed integer range");
   }
   int64_t totalThreads = outCount * degree;
   if (totalThreads > kMaxI32) {
-    return op.emitOpError(
+    return op->emitOpError(
         "elements or total threads exceed 32-bit signed integer range");
   }
 
@@ -132,135 +164,170 @@ static LogicalResult rewriteBinaryElementwiseOp(
   // (outCount * degree) / 256. Enforce that total threads is evenly divisible
   // by kBlockDim.
   if (totalThreads % kBlockDim != 0) {
-    return op.emitOpError(
+    return op->emitOpError(
         llvm::formatv("total threads ({0}) must be positive and divisible by "
                       "block dimension ({1})",
                       totalThreads, kBlockDim));
   }
 
-  ImplicitLocOpBuilder b(op.getLoc(), rewriter);
-  auto module = op->template getParentOfType<ModuleOp>();
+  return ElementwiseLaunchInfo{
+      outCount, degree,   word,         totalLimbs,
+      numQ,     auxStart, totalThreads, outType.getElementType()};
+}
+
+// Emits GPU thread indexing to map the current 1-D thread ID to its
+// (localLimbIndex, coeffIndex) pair and loads the corresponding prime modulus
+// `q` from `@__cheddar_primes`, offsetting main limbs by `primeOffsetArg` and
+// auxiliary limbs (>= `numQArg`) into `auxStartArg`.
+static LimbCoordAndPrime emitThreadLimbAndPrime(
+    ImplicitLocOpBuilder& ib, int64_t degree, uint32_t word, size_t totalLimbs,
+    Value primeOffsetArg, Value numQArg, Value auxStartArg) {
+  Type i32Type = ib.getI32Type();
+  Type indexType = ib.getIndexType();
+
+  // Compute the thread ID from the block and thread index:
+  // tid = blockIdx.x * blockDim.x + threadIdx.x
+  Value bxIndex = gpu::BlockIdOp::create(ib, gpu::Dimension::x);
+  Value txIndex = gpu::ThreadIdOp::create(ib, gpu::Dimension::x);
+  Value bdimIndex = gpu::BlockDimOp::create(ib, gpu::Dimension::x);
+  Value bx = arith::IndexCastOp::create(ib, i32Type, bxIndex);
+  Value tx = arith::IndexCastOp::create(ib, i32Type, txIndex);
+  Value bdim = arith::IndexCastOp::create(ib, i32Type, bdimIndex);
+  Value bxDim = arith::MulIOp::create(ib, bx, bdim);
+  Value tid = arith::AddIOp::create(ib, bxDim, tx);
+
+  // Compute the "local" limb index and coefficient index:
+  // localLimb = tid >> log2(degree) (degree is a power of 2)
+  // coeff = tid & (degree - 1)
+  assert(llvm::isPowerOf2_64(degree) && "degree must be power of 2");
+  int64_t log2Degree = llvm::Log2_64(degree);
+  Value cLog2Degree = arith::ConstantIntOp::create(ib, log2Degree, 32);
+  Value cDegreeM1 = arith::ConstantIntOp::create(ib, degree - 1, 32);
+  Value localLimb = arith::ShRUIOp::create(ib, tid, cLog2Degree);
+  Value coeff = arith::AndIOp::create(ib, tid, cDegreeM1);
+
+  // Map local limb index to absolute index in @__cheddar_primes:
+  // limbs < numQ use primeOffset + localLimb;
+  // aux limbs (>= numQ) use auxStart + (localLimb - numQ).
+  Value isAux =
+      arith::CmpIOp::create(ib, arith::CmpIPredicate::sge, localLimb, numQArg);
+  Value qLimbAbsIndex = arith::AddIOp::create(ib, localLimb, primeOffsetArg);
+  Value auxOffset = arith::SubIOp::create(ib, localLimb, numQArg);
+  Value auxLimbAbsIndex = arith::AddIOp::create(ib, auxOffset, auxStartArg);
+  Value limbAbsIndex =
+      arith::SelectOp::create(ib, isAux, auxLimbAbsIndex, qLimbAbsIndex);
+
+  Value primeIndex = arith::IndexCastOp::create(ib, indexType, limbAbsIndex);
+  Value primesMemref = getDevicePrimesGlobal(ib, word, totalLimbs);
+  Value q = memref::LoadOp::create(ib, primesMemref, ValueRange{primeIndex});
+
+  Value coeffIndex = arith::IndexCastOp::create(ib, indexType, coeff);
+  Value localLimbIndex = arith::IndexCastOp::create(ib, indexType, localLimb);
+  return {localLimbIndex, coeffIndex, q};
+}
+
+// Generic elementwise lowering helper for ops with `outBuffers.size()` output
+// buffers and `inBuffers.size()` input buffers (all sharing shape memref<LxN>).
+static LogicalResult rewriteElementwiseOp(
+    Operation* op, PatternRewriter& rewriter, StringRef opName,
+    ArrayRef<Value> outBuffers, ArrayRef<Value> inBuffers,
+    std::optional<int64_t> numAuxAttr,
+    llvm::function_ref<SmallVector<Value>(ImplicitLocOpBuilder& b,
+                                          ArrayRef<Value> inVals, Value q)>
+        computeFn) {
+  FailureOr<ElementwiseLaunchInfo> infoOr =
+      extractElementwiseInfo(op, outBuffers.front().getType(), numAuxAttr);
+  if (failed(infoOr)) return failure();
+  const ElementwiseLaunchInfo& info = *infoOr;
+
+  ImplicitLocOpBuilder b(op->getLoc(), rewriter);
+  auto module = op->getParentOfType<ModuleOp>();
   gpu::GPUModuleOp gpuMod = getOrCreateGpuModule(module);
   // The kernel reads its moduli from @__cheddar_primes. Create the table on
   // demand, in the module that owns this op's params, so that modules without
   // any cheddar_gpu ops are left untouched.
-  getOrCreateDevicePrimesGlobal(gpuMod, modParams->params, word);
+  getOrCreateDevicePrimesGlobal(gpuMod,
+                                module->getAttrOfType<ParamsAttr>(
+                                    CheddarGPUDialect::kCheddarGpuParamsAttr),
+                                info.word);
 
-  // Memoize the kernel function. The arguments are memrefs storing the
-  // ciphertext values, but with a dynamically-sized first axis so that the same
-  // kernel can be used with ciphertexts having any number of limbs.
-  // The arguments are (out, lhs, rhs, primeOffset, numQ, auxStart)
-  std::string kernelName =
-      llvm::formatv("cheddar_gpu_{0}_w{1}_deg{2}", opName, word, degree);
+  // Memoize the kernel function. Buffer arguments use a dynamically-sized first
+  // axis so the same kernel can process ciphertexts with any limb count.
+  // Trailing scalar arguments are (primeOffset, numQ, auxStart).
+  std::string kernelName = llvm::formatv("cheddar_gpu_{0}_w{1}_deg{2}", opName,
+                                         info.word, info.degree);
 
-  Type elemType = outType.getElementType();
   auto dynMemrefType =
-      MemRefType::get({ShapedType::kDynamic, degree}, elemType);
+      MemRefType::get({ShapedType::kDynamic, info.degree}, info.elemType);
   Type i32Type = b.getI32Type();
-  auto kernelType = FunctionType::get(
-      b.getContext(),
-      {dynMemrefType, dynMemrefType, dynMemrefType, i32Type, i32Type, i32Type},
-      {});
+  size_t numOut = outBuffers.size();
+  size_t numIn = inBuffers.size();
+
+  SmallVector<Type> argTypes(numOut + numIn, dynMemrefType);
+  argTypes.append({i32Type, i32Type, i32Type});
+  auto kernelType = FunctionType::get(b.getContext(), argTypes, {});
 
   gpu::GPUFuncOp kernelFunc = getOrCreateKernel(
       gpuMod, kernelName, kernelType,
       [&](OpBuilder& kb, Location loc, Block* entryBlock) {
         ImplicitLocOpBuilder ib(loc, kb);
-        Value outArg = entryBlock->getArgument(0);
-        Value lhsArg = entryBlock->getArgument(1);
-        Value rhsArg = entryBlock->getArgument(2);
-        // These tell the kernel which primes to load from the global table of
-        // primeOffset is the starting index in the table for limb 0,
-        // numQ is the number of main primes (rest are auxiliary primes), and
-        // auxStart is the starting index of auxiliary primes in the table.
-        Value primeOffsetArg = entryBlock->getArgument(3);
-        Value numQArg = entryBlock->getArgument(4);
-        Value auxStartArg = entryBlock->getArgument(5);
+        size_t argIdx = 0;
+        SmallVector<Value> outArgs;
+        outArgs.reserve(numOut);
+        for (size_t i = 0; i < numOut; ++i) {
+          outArgs.push_back(entryBlock->getArgument(argIdx++));
+        }
+        SmallVector<Value> inArgs;
+        inArgs.reserve(numIn);
+        for (size_t i = 0; i < numIn; ++i) {
+          inArgs.push_back(entryBlock->getArgument(argIdx++));
+        }
+        Value primeOffsetArg = entryBlock->getArgument(argIdx++);
+        Value numQArg = entryBlock->getArgument(argIdx++);
+        Value auxStartArg = entryBlock->getArgument(argIdx++);
 
-        // Compute the thread ID from the block and thread index
-        //
-        // tid = blockIdx.x * blockDim.x + threadIdx.x
-        Value bxIndex = gpu::BlockIdOp::create(ib, gpu::Dimension::x);
-        Value txIndex = gpu::ThreadIdOp::create(ib, gpu::Dimension::x);
-        Value bdimIndex = gpu::BlockDimOp::create(ib, gpu::Dimension::x);
-        Value bx = arith::IndexCastOp::create(ib, i32Type, bxIndex);
-        Value tx = arith::IndexCastOp::create(ib, i32Type, txIndex);
-        Value bdim = arith::IndexCastOp::create(ib, i32Type, bdimIndex);
-        Value bxDim = arith::MulIOp::create(ib, bx, bdim);
-        Value tid = arith::AddIOp::create(ib, bxDim, tx);
+        LimbCoordAndPrime coord =
+            emitThreadLimbAndPrime(ib, info.degree, info.word, info.totalLimbs,
+                                   primeOffsetArg, numQArg, auxStartArg);
 
-        // Compute the "local" limb index, i.e., the index of the limb
-        // being computed by this thread, and the coefficient being computed.
-        //
-        // localLimb = tid >> log2(degree) (degree is a power of 2)
-        // coeff = tid & (degree - 1)
-        assert(llvm::isPowerOf2_64(degree) && "degree must be power of 2");
-        int64_t log2Degree = llvm::Log2_64(degree);
-        Value cLog2Degree = arith::ConstantIntOp::create(ib, log2Degree, 32);
-        Value cDegreeM1 = arith::ConstantIntOp::create(ib, degree - 1, 32);
-        Value localLimb = arith::ShRUIOp::create(ib, tid, cLog2Degree);
-        Value coeff = arith::AndIOp::create(ib, tid, cDegreeM1);
+        SmallVector<Value> inVals;
+        inVals.reserve(numIn);
+        for (Value inArg : inArgs) {
+          inVals.push_back(memref::LoadOp::create(
+              ib, inArg, ValueRange{coord.localLimbIndex, coord.coeffIndex}));
+        }
 
-        // Each thread computes a single coefficient on a single limb,
-        // which means it loads a single prime from the prime table for
-        // its modulus op.
-        //
-        // if limbs < numQ: prime_offset + localLimb
-        // else use auxStart + (localLimb - numQ).
-        Value isAux = arith::CmpIOp::create(ib, arith::CmpIPredicate::sge,
-                                            localLimb, numQArg);
-        Value qLimbAbsIndex =
-            arith::AddIOp::create(ib, localLimb, primeOffsetArg);
-        Value auxOffset = arith::SubIOp::create(ib, localLimb, numQArg);
-        Value auxLimbAbsIndex =
-            arith::AddIOp::create(ib, auxOffset, auxStartArg);
-        Value limbAbsIndex =
-            arith::SelectOp::create(ib, isAux, auxLimbAbsIndex, qLimbAbsIndex);
-
-        // Load the chosen prime
-        Type indexType = ib.getIndexType();
-        Value primeIndex =
-            arith::IndexCastOp::create(ib, indexType, limbAbsIndex);
-        Value primesMemref = getDevicePrimesGlobal(ib, word, totalLimbs);
-        Value q =
-            memref::LoadOp::create(ib, primesMemref, ValueRange{primeIndex});
-
-        // Load the chosen limb and coefficient
-        Value coeffIndex = arith::IndexCastOp::create(ib, indexType, coeff);
-        Value localLimbIndex =
-            arith::IndexCastOp::create(ib, indexType, localLimb);
-
-        Value lhsVal = memref::LoadOp::create(
-            ib, lhsArg, ValueRange{localLimbIndex, coeffIndex});
-        Value rhsVal = memref::LoadOp::create(
-            ib, rhsArg, ValueRange{localLimbIndex, coeffIndex});
-
-        // Run the computation and store the result.
-        Value res = computeFn(ib, lhsVal, rhsVal, q);
-        memref::StoreOp::create(ib, res, outArg,
-                                ValueRange{localLimbIndex, coeffIndex});
+        SmallVector<Value> results = computeFn(ib, inVals, coord.q);
+        assert(results.size() == numOut && "output count mismatch");
+        for (size_t i = 0; i < numOut; ++i) {
+          memref::StoreOp::create(
+              ib, results[i], outArgs[i],
+              ValueRange{coord.localLimbIndex, coord.coeffIndex});
+        }
         gpu::ReturnOp::create(ib);
       });
 
-  // Cast buffers to memref<?xdegree> so a single memoized GPU kernel per
-  // (word, degree) can process operands of any limb count, with prime offset
-  // and active counts passed as dynamic launch arguments.
-  Value outDyn = castToDynamicFirstDim(b, op.getLoc(), op.getOut());
-  Value lhsDyn = castToDynamicFirstDim(b, op.getLoc(), op.getLhs());
-  Value rhsDyn = castToDynamicFirstDim(b, op.getLoc(), op.getRhs());
-  Value primeOffsetVal = arith::ConstantIntOp::create(b, 0, 32);
-  Value numQVal = arith::ConstantIntOp::create(b, numQ, 32);
-  Value auxStartVal = arith::ConstantIntOp::create(b, auxStart, 32);
+  SmallVector<Value> launchArgs;
+  launchArgs.reserve(numOut + numIn + 3);
+  for (Value outBuf : outBuffers) {
+    launchArgs.push_back(castToDynamicFirstDim(b, op->getLoc(), outBuf));
+  }
+  for (Value inBuf : inBuffers) {
+    launchArgs.push_back(castToDynamicFirstDim(b, op->getLoc(), inBuf));
+  }
+  launchArgs.push_back(arith::ConstantIntOp::create(b, 0, 32));
+  launchArgs.push_back(arith::ConstantIntOp::create(b, info.numQ, 32));
+  launchArgs.push_back(arith::ConstantIntOp::create(b, info.auxStart, 32));
 
-  int64_t gridDimX = totalThreads / kBlockDim;
+  int64_t gridDimX = info.totalThreads / kBlockDim;
   Value c1 = arith::ConstantIndexOp::create(b, 1);
   Value gridX = arith::ConstantIndexOp::create(b, gridDimX);
   Value blockX = arith::ConstantIndexOp::create(b, kBlockDim);
 
-  gpu::LaunchFuncOp::create(
-      b, op.getLoc(), kernelFunc, gpu::KernelDim3{gridX, c1, c1},
-      gpu::KernelDim3{blockX, c1, c1}, /*dynamicSharedMemorySize=*/Value(),
-      ValueRange{outDyn, lhsDyn, rhsDyn, primeOffsetVal, numQVal, auxStartVal});
+  gpu::LaunchFuncOp::create(b, op->getLoc(), kernelFunc,
+                            gpu::KernelDim3{gridX, c1, c1},
+                            gpu::KernelDim3{blockX, c1, c1},
+                            /*dynamicSharedMemorySize=*/Value(), launchArgs);
 
   rewriter.eraseOp(op);
   return success();
@@ -272,14 +339,16 @@ struct ConvertAddOp : public OpRewritePattern<AddOp> {
 
   LogicalResult matchAndRewrite(AddOp op,
                                 PatternRewriter& rewriter) const override {
-    return rewriteBinaryElementwiseOp<AddOp>(
-        op, rewriter, "add",
-        [](ImplicitLocOpBuilder& b, Value lhs, Value rhs, Value q) -> Value {
-          Value sum = arith::AddIOp::create(b, lhs, rhs);
+    return rewriteElementwiseOp(
+        op, rewriter, "add", {op.getOut()}, {op.getLhs(), op.getRhs()},
+        op.getNumAux(),
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
+           Value q) -> SmallVector<Value> {
+          Value sum = arith::AddIOp::create(b, ins[0], ins[1]);
           Value isGe =
               arith::CmpIOp::create(b, arith::CmpIPredicate::uge, sum, q);
           Value sumSubQ = arith::SubIOp::create(b, sum, q);
-          return arith::SelectOp::create(b, isGe, sumSubQ, sum);
+          return {arith::SelectOp::create(b, isGe, sumSubQ, sum)};
         });
   }
 };
@@ -290,14 +359,39 @@ struct ConvertSubOp : public OpRewritePattern<SubOp> {
 
   LogicalResult matchAndRewrite(SubOp op,
                                 PatternRewriter& rewriter) const override {
-    return rewriteBinaryElementwiseOp<SubOp>(
-        op, rewriter, "sub",
-        [](ImplicitLocOpBuilder& b, Value lhs, Value rhs, Value q) -> Value {
-          Value diff = arith::SubIOp::create(b, lhs, rhs);
-          Value isLt =
-              arith::CmpIOp::create(b, arith::CmpIPredicate::ult, lhs, rhs);
+    return rewriteElementwiseOp(
+        op, rewriter, "sub", {op.getOut()}, {op.getLhs(), op.getRhs()},
+        op.getNumAux(),
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
+           Value q) -> SmallVector<Value> {
+          Value diff = arith::SubIOp::create(b, ins[0], ins[1]);
+          Value isLt = arith::CmpIOp::create(b, arith::CmpIPredicate::ult,
+                                             ins[0], ins[1]);
           Value diffAddQ = arith::AddIOp::create(b, diff, q);
-          return arith::SelectOp::create(b, isLt, diffAddQ, diff);
+          return {arith::SelectOp::create(b, isLt, diffAddQ, diff)};
+        });
+  }
+};
+
+// 3. NegOp: out = -in mod q
+struct ConvertNegOp : public OpRewritePattern<NegOp> {
+  using OpRewritePattern<NegOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(NegOp op,
+                                PatternRewriter& rewriter) const override {
+    if (op.getOutLimbRange() || op.getInLimbRange()) {
+      return op.emitOpError(
+          "limb ranges are not supported in --cheddar-gpu-to-gpu");
+    }
+    return rewriteElementwiseOp(
+        op, rewriter, "neg", {op.getOut()}, {op.getIn()}, op.getNumAux(),
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
+           Value q) -> SmallVector<Value> {
+          Value zero = arith::ConstantIntOp::create(b, ins[0].getType(), 0);
+          Value isGtZero =
+              arith::CmpIOp::create(b, arith::CmpIPredicate::ugt, ins[0], zero);
+          Value qSubIn = arith::SubIOp::create(b, q, ins[0]);
+          return {arith::SelectOp::create(b, isGtZero, qSubIn, zero)};
         });
   }
 };
@@ -310,12 +404,12 @@ struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
     ModuleOp module = getOperation();
 
     RewritePatternSet patterns(context);
-    patterns.add<ConvertAddOp, ConvertSubOp>(context);
+    patterns.add<ConvertAddOp, ConvertSubOp, ConvertNegOp>(context);
 
     ConversionTarget target(*context);
     target.addLegalDialect<arith::ArithDialect, gpu::GPUDialect,
                            memref::MemRefDialect>();
-    target.addIllegalOp<AddOp, SubOp>();
+    target.addIllegalOp<AddOp, SubOp, NegOp>();
 
     if (failed(applyPartialConversion(module, target, std::move(patterns)))) {
       signalPassFailure();

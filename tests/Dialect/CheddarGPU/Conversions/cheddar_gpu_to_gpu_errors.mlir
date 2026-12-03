@@ -176,3 +176,22 @@ module attributes {cheddar_gpu.params = #params_add} {
     return %res : tensor<4x65536xi32>
   }
 }
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params_neg = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_neg} {
+  func.func @test_neg_limb_range_unsupported(%out: memref<2x256xi32>, %in: memref<2x256xi32>) {
+    // expected-error @below {{limb ranges are not supported in --cheddar-gpu-to-gpu}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.neg'}}
+    cheddar_gpu.neg %out, %in <{
+      in_form = #eval,
+      out_form = #eval,
+      out_limb_range = array<i64: 0, 1>,
+      in_limb_range = array<i64: 0, 1>
+    }> : memref<2x256xi32>
+    return
+  }
+}
