@@ -219,3 +219,37 @@ module attributes {cheddar_gpu.params = #params_add2} {
     return
   }
 }
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_const_non_identity_layout(%out: memref<1x256xi32>, %in: memref<1x256xi32>, %cst: memref<1xi32, strided<[?], offset: ?>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space, but got 'memref<1xi32, strided<[?], offset: ?>>'}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add_const'}}
+    cheddar_gpu.add_const %out, %in, %cst <{
+      in_form = #eval,
+      out_form = #eval
+    }> : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32, strided<[?], offset: ?>>) -> ()
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_const_unit_stride_layout(%out: memref<1x256xi32>, %in: memref<1x256xi32>, %cst: memref<1xi32, strided<[1]>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space, but got 'memref<1xi32, strided<[1]>>'}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add_const'}}
+    cheddar_gpu.add_const %out, %in, %cst <{
+      in_form = #eval,
+      out_form = #eval
+    }> : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32, strided<[1]>>) -> ()
+    return
+  }
+}

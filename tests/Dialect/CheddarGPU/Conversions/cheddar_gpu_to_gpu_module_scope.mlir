@@ -43,3 +43,26 @@ module {
     }
   }
 }
+
+// -----
+
+// A module whose only cheddar_gpu op takes a per-limb constant still gets the
+// prime table that its kernel reads from.
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+// CHECK: gpu.module @cheddar_kernels
+// CHECK-NEXT: memref.global "private" constant @__cheddar_primes : memref<3xi32> = dense<[17, 97, 257]>
+// CHECK-NEXT: gpu.func @cheddar_gpu_add_const_w32_deg256
+// CHECK: func.func @test_const_op_only
+// CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_add_const_w32_deg256
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_const_op_only(%out: memref<1x256xi32>, %in: memref<1x256xi32>, %cst: memref<1xi32>) {
+    cheddar_gpu.add_const %out, %in, %cst <{
+      in_form = #eval,
+      out_form = #eval
+    }> : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32>) -> ()
+    return
+  }
+}

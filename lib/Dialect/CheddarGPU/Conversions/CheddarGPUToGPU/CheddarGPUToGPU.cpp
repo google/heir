@@ -55,6 +55,20 @@ namespace {
 
 constexpr int64_t kBlockDim = 256;
 
+// The memoized kernels take identity-layout memrefs in the default memory
+// space, so a buffer with any other layout (e.g. the result of a
+// memref.subview) or memory space would not match their signatures.
+static LogicalResult validateKernelBufferType(Operation* op, MemRefType type) {
+  if (isa<AffineMapAttr>(type.getLayout()) && type.getLayout().isIdentity() &&
+      !type.getMemorySpace()) {
+    return success();
+  }
+  return op->emitOpError()
+         << "requires operands with an identity layout in the default "
+            "memory space, but got "
+         << type;
+}
+
 struct ElementwiseLaunchInfo {
   // Number of limbs in the output polynomial buffer (main + aux).
   int64_t outCount;
@@ -118,16 +132,9 @@ static FailureOr<ElementwiseLaunchInfo> extractElementwiseInfo(
         "operand bitwidth ({0}) does not match module params word ({1})",
         outType.getElementTypeBitWidth(), word));
   }
-  // The memoized kernel takes identity-layout memrefs in the default memory
-  // space, so an operand with any other layout (e.g. the result of a
-  // memref.subview) or memory space would not match its signature. The ops'
-  // AllTypesMatch constraints give every polynomial buffer this same type.
-  if (!outType.getLayout().isIdentity() || outType.getMemorySpace()) {
-    return op->emitOpError()
-           << "requires operands with an identity layout in the default "
-              "memory space, but got "
-           << outType;
-  }
+  // The ops' AllTypesMatch constraints give every polynomial buffer this same
+  // type, so checking the first output covers all of them.
+  if (failed(validateKernelBufferType(op, outType))) return failure();
 
   int64_t numAux = numAuxAttr.value_or(0);
   int64_t alpha = static_cast<int64_t>(modParams->params.getAux().size());
@@ -470,6 +477,143 @@ struct ConvertNeg2Op : public OpRewritePattern<Neg2Op> {
   }
 };
 
+// Generic per-limb constant elementwise lowering helper.
+template <typename OpTy>
+static LogicalResult rewriteConstElementwiseOp(
+    OpTy op, PatternRewriter& rewriter,
+    llvm::function_ref<Value(ImplicitLocOpBuilder& b, Value inVal, Value cstVal,
+                             Value q)>
+        computeFn) {
+  if (op.getOutLimbRange() || op.getInLimbRange()) {
+    return op.emitOpError(
+        "limb ranges are not supported in --cheddar-gpu-to-gpu");
+  }
+  FailureOr<ElementwiseLaunchInfo> infoOr = extractElementwiseInfo(
+      op, op.getOut().getType(), /*numAuxAttr=*/std::nullopt);
+  if (failed(infoOr)) return failure();
+  const ElementwiseLaunchInfo& info = *infoOr;
+  // The per-limb constant buffer has its own type, so check it separately.
+  auto cstType = cast<MemRefType>(op.getCst().getType());
+  if (failed(validateKernelBufferType(op, cstType))) return failure();
+
+  ImplicitLocOpBuilder b(op.getLoc(), rewriter);
+  auto module = op->template getParentOfType<ModuleOp>();
+  gpu::GPUModuleOp gpuMod = getOrCreateGpuModule(module);
+
+  // The kernel reads its moduli from @__cheddar_primes. Create the table on
+  // demand, in the module that owns this op's params, so that modules without
+  // any cheddar_gpu ops are left untouched.
+  getOrCreateDevicePrimesGlobal(gpuMod,
+                                module->template getAttrOfType<ParamsAttr>(
+                                    CheddarGPUDialect::kCheddarGpuParamsAttr),
+                                info.word);
+
+  std::string kernelName =
+      llvm::formatv("cheddar_gpu_{0}_w{1}_deg{2}", op->getName().stripDialect(),
+                    info.word, info.degree);
+
+  auto dynMemrefType =
+      MemRefType::get({ShapedType::kDynamic, info.degree}, info.elemType);
+  auto dynCstMemrefType =
+      MemRefType::get({ShapedType::kDynamic}, info.elemType);
+  Type i32Type = b.getI32Type();
+  auto kernelType =
+      FunctionType::get(b.getContext(),
+                        {dynMemrefType, dynMemrefType, dynCstMemrefType,
+                         i32Type, i32Type, i32Type},
+                        {});
+
+  gpu::GPUFuncOp kernelFunc = getOrCreateKernel(
+      gpuMod, kernelName, kernelType,
+      [&](OpBuilder& kb, Location loc, Block* entryBlock) {
+        ImplicitLocOpBuilder ib(loc, kb);
+        Value outArg = entryBlock->getArgument(0);
+        Value inArg = entryBlock->getArgument(1);
+        Value cstArg = entryBlock->getArgument(2);
+        Value primeOffsetArg = entryBlock->getArgument(3);
+        Value numQArg = entryBlock->getArgument(4);
+        Value auxStartArg = entryBlock->getArgument(5);
+
+        LimbCoordAndPrime coord =
+            emitThreadLimbAndPrime(ib, info.degree, info.word, info.totalLimbs,
+                                   primeOffsetArg, numQArg, auxStartArg);
+
+        Value inVal = memref::LoadOp::create(
+            ib, inArg, ValueRange{coord.localLimbIndex, coord.coeffIndex});
+        Value cstVal = memref::LoadOp::create(ib, cstArg,
+                                              ValueRange{coord.localLimbIndex});
+
+        Value res = computeFn(ib, inVal, cstVal, coord.q);
+        memref::StoreOp::create(
+            ib, res, outArg,
+            ValueRange{coord.localLimbIndex, coord.coeffIndex});
+        gpu::ReturnOp::create(ib);
+      });
+
+  Value outDyn = castToDynamicFirstDim(b, op.getLoc(), op.getOut());
+  Value inDyn = castToDynamicFirstDim(b, op.getLoc(), op.getIn());
+  Value cstDyn = castToDynamicFirstDim(b, op.getLoc(), op.getCst());
+  Value primeOffsetVal =
+      arith::ConstantIntOp::create(b, /*value=*/0, /*width=*/32);
+  Value numQVal = arith::ConstantIntOp::create(b, info.numQ, 32);
+  Value auxStartVal = arith::ConstantIntOp::create(b, info.auxStart, 32);
+
+  int64_t gridDimX = info.totalThreads / kBlockDim;
+  Value c1 = arith::ConstantIndexOp::create(b, 1);
+  Value gridX = arith::ConstantIndexOp::create(b, gridDimX);
+  Value blockX = arith::ConstantIndexOp::create(b, kBlockDim);
+
+  gpu::LaunchFuncOp::create(
+      b, op.getLoc(), kernelFunc, gpu::KernelDim3{gridX, c1, c1},
+      gpu::KernelDim3{blockX, c1, c1}, /*dynamicSharedMemorySize=*/Value(),
+      ValueRange{outDyn, inDyn, cstDyn, primeOffsetVal, numQVal, auxStartVal});
+
+  rewriter.eraseOp(op);
+  return success();
+}
+
+// 7. AddConstOp: out = in + cst mod q
+struct ConvertAddConstOp : public OpRewritePattern<AddConstOp> {
+  using OpRewritePattern<AddConstOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(AddConstOp op,
+                                PatternRewriter& rewriter) const override {
+    return rewriteConstElementwiseOp<AddConstOp>(
+        op, rewriter,
+        [](ImplicitLocOpBuilder& b, Value inVal, Value cstVal, Value q) {
+          return emitModAdd(b, inVal, cstVal, q);
+        });
+  }
+};
+
+// 8. SubConstOp: out = in - cst mod q
+struct ConvertSubConstOp : public OpRewritePattern<SubConstOp> {
+  using OpRewritePattern<SubConstOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(SubConstOp op,
+                                PatternRewriter& rewriter) const override {
+    return rewriteConstElementwiseOp<SubConstOp>(
+        op, rewriter,
+        [](ImplicitLocOpBuilder& b, Value inVal, Value cstVal, Value q) {
+          return emitModSub(b, inVal, cstVal, q);
+        });
+  }
+};
+
+// 9. SubOppositeConstOp: out = cst - in mod q
+struct ConvertSubOppositeConstOp : public OpRewritePattern<SubOppositeConstOp> {
+  using OpRewritePattern<SubOppositeConstOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(SubOppositeConstOp op,
+                                PatternRewriter& rewriter) const override {
+    return rewriteConstElementwiseOp<SubOppositeConstOp>(
+        op, rewriter,
+        [](ImplicitLocOpBuilder& b, Value inVal, Value cstVal, Value q) {
+          return emitModSub(b, cstVal, inVal, q);
+        });
+  }
+};
+
 struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
   using impl::CheddarGPUToGPUBase<CheddarGPUToGPU>::CheddarGPUToGPUBase;
 
@@ -479,12 +623,14 @@ struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
 
     RewritePatternSet patterns(context);
     patterns.add<ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op,
-                 ConvertSub2Op, ConvertNeg2Op>(context);
+                 ConvertSub2Op, ConvertNeg2Op, ConvertAddConstOp,
+                 ConvertSubConstOp, ConvertSubOppositeConstOp>(context);
 
     ConversionTarget target(*context);
     target.addLegalDialect<arith::ArithDialect, gpu::GPUDialect,
                            memref::MemRefDialect>();
-    target.addIllegalOp<AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op>();
+    target.addIllegalOp<AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op, AddConstOp,
+                        SubConstOp, SubOppositeConstOp>();
 
     if (failed(applyPartialConversion(module, target, std::move(patterns)))) {
       signalPassFailure();
