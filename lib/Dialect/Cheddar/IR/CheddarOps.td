@@ -3,6 +3,7 @@
 
 include "lib/Dialect/Cheddar/IR/CheddarDialect.td"
 include "lib/Dialect/Cheddar/IR/CheddarTypes.td"
+include "lib/Utils/Bufferization/DpsOpUtils.td"
 include "mlir/IR/OpBase.td"
 include "mlir/IR/BuiltinAttributes.td"
 include "mlir/Interfaces/DestinationStyleOpInterface.td"
@@ -30,8 +31,7 @@ class Cheddar_Op<string mnemonic, list<Trait> traits = []> :
 class Cheddar_DpsOp<string mnemonic, list<Trait> traits = [],
                     string initName = "Output", int initCount = 1,
                     bit readsInit = 0> :
-        Cheddar_Op<mnemonic, traits # [DestinationStyleOpInterface,
-            DeclareOpInterfaceMethods<MemoryEffectsOpInterface>]> {
+        Cheddar_Op<mnemonic, !listconcat(traits, DpsOpTraits)> {
   let extraClassDeclaration = [{
     ::mlir::MutableOperandRange getDpsInitsMutable() {
       return ::mlir::MutableOperandRange(
@@ -46,25 +46,8 @@ class Cheddar_DpsOp<string mnemonic, list<Trait> traits = [],
   // DCE/CSE-able) while the bufferized memref form reports read/write. The DPS
   // init memref is written; other memref operands are read. This lets the stock
   // ownership-based buffer-deallocation analyze the bufferized cheddar ops and
-  // free intermediate GPU buffers at their last use. (Defined out-of-line: the
-  // declaration comes from DeclareOpInterfaceMethods<MemoryEffectsOpInterface>.)
-  let extraClassDefinition = [{
-    void $cppClass::getEffects(::llvm::SmallVectorImpl<
-        ::mlir::SideEffects::EffectInstance<::mlir::MemoryEffects::Effect>>
-            &effects) {
-      for (::mlir::OpOperand &operand : getOperation()->getOpOperands()) {
-        if (!::llvm::isa<::mlir::MemRefType>(operand.get().getType()))
-          continue;
-        bool isInit = isDpsInit(&operand);
-        if (!isInit || readsDpsInit())
-          effects.emplace_back(::mlir::MemoryEffects::Read::get(), &operand,
-                               ::mlir::SideEffects::DefaultResource::get());
-        if (isInit)
-          effects.emplace_back(::mlir::MemoryEffects::Write::get(), &operand,
-                               ::mlir::SideEffects::DefaultResource::get());
-      }
-    }
-  }];
+  // free intermediate GPU buffers at their last use.
+  let extraClassDefinition = DpsGetEffectsDef;
 }
 
 class Cheddar_ReadWriteDpsOp<string mnemonic, list<Trait> traits = [],
