@@ -1,5 +1,6 @@
 #include "lib/Dialect/CheddarGPU/Conversions/CheddarGPUToGPU/KernelBuilders.h"
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -12,6 +13,7 @@
 #include "llvm/include/llvm/ADT/STLFunctionalExtras.h"    // from @llvm-project
 #include "llvm/include/llvm/ADT/SmallVector.h"            // from @llvm-project
 #include "llvm/include/llvm/ADT/StringRef.h"              // from @llvm-project
+#include "mlir/include/mlir/Dialect/Arith/IR/Arith.h"     // from @llvm-project
 #include "mlir/include/mlir/Dialect/DLTI/DLTI.h"          // from @llvm-project
 #include "mlir/include/mlir/Dialect/GPU/IR/GPUDialect.h"  // from @llvm-project
 #include "mlir/include/mlir/Dialect/GPU/IR/GPUDialectDecl.h"  // from @llvm-project
@@ -26,6 +28,7 @@
 #include "mlir/include/mlir/IR/OpDefinition.h"           // from @llvm-project
 #include "mlir/include/mlir/IR/Operation.h"              // from @llvm-project
 #include "mlir/include/mlir/IR/Value.h"                  // from @llvm-project
+#include "mlir/include/mlir/IR/ValueRange.h"             // from @llvm-project
 #include "mlir/include/mlir/Interfaces/DataLayoutInterfaces.h"  // from @llvm-project
 #include "mlir/include/mlir/Support/LLVM.h"  // from @llvm-project
 
@@ -158,6 +161,21 @@ gpu::GPUFuncOp getOrCreateKernel(
     termB.create<gpu::ReturnOp>(loc);
   }
   return kernelFunc;
+}
+
+void emit1DLaunch(ImplicitLocOpBuilder& b, gpu::GPUFuncOp kernelFunc,
+                  int64_t totalThreads, ValueRange launchArgs,
+                  int64_t blockDim) {
+  assert(blockDim > 0 && totalThreads > 0 && totalThreads % blockDim == 0 &&
+         "totalThreads and blockDim must be positive with totalThreads "
+         "divisible by blockDim");
+  int64_t gridDimX = totalThreads / blockDim;
+  Value c1 = arith::ConstantIndexOp::create(b, 1);
+  Value gridX = arith::ConstantIndexOp::create(b, gridDimX);
+  Value blockX = arith::ConstantIndexOp::create(b, blockDim);
+  gpu::LaunchFuncOp::create(b, kernelFunc, gpu::KernelDim3{gridX, c1, c1},
+                            gpu::KernelDim3{blockX, c1, c1},
+                            /*dynamicSharedMemorySize=*/Value(), launchArgs);
 }
 
 }  // namespace cheddar_gpu
