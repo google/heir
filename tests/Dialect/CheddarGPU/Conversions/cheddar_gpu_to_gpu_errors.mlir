@@ -183,6 +183,23 @@ module attributes {cheddar_gpu.params = #params_add} {
 #params_neg = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
 
 module attributes {cheddar_gpu.params = #params_neg} {
+  func.func @test_neg_tensor_requires_buffer(%out: tensor<2x256xi32>, %in: tensor<2x256xi32>) -> tensor<2x256xi32> {
+    // expected-error @below {{requires buffer operands; run --one-shot-bufferize before --cheddar-gpu-to-gpu}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.neg'}}
+    %res = cheddar_gpu.neg %out, %in <{
+      in_form = #eval,
+      out_form = #eval
+    }> : tensor<2x256xi32> -> tensor<2x256xi32>
+    return %res : tensor<2x256xi32>
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params_neg = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_neg} {
   func.func @test_neg_limb_range_unsupported(%out: memref<2x256xi32>, %in: memref<2x256xi32>) {
     // expected-error @below {{limb ranges are not supported in --cheddar-gpu-to-gpu}}
     // expected-error @below {{failed to legalize operation 'cheddar_gpu.neg'}}

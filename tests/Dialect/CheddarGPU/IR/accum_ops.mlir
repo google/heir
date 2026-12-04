@@ -66,6 +66,15 @@ module attributes {
     return
   }
 
+  // CHECK: @test_permute_tensor
+  func.func @test_permute_tensor(%out: tensor<4x65536xi32>, %in: tensor<4x65536xi32>) -> tensor<4x65536xi32> {
+    // CHECK: %{{.*}} = cheddar_gpu.permute %{{.*}}, %{{.*}} <{{.*}}galois = 5{{.*}}> : tensor<4x65536xi32> -> tensor<4x65536xi32>
+    %res = cheddar_gpu.permute %out, %in <{
+      galois = 5 : i64
+    }> : tensor<4x65536xi32> -> tensor<4x65536xi32>
+    return %res : tensor<4x65536xi32>
+  }
+
   // CHECK: @test_permute_2
   func.func @test_permute_2(%out_b: memref<4x65536xi32>, %out_a: memref<4x65536xi32>,
                             %in_b: memref<4x65536xi32>, %in_a: memref<4x65536xi32>) {

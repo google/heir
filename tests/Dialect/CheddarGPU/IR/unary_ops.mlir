@@ -16,4 +16,14 @@ module attributes {
     return
   }
 
+  // CHECK: @test_neg_tensor
+  func.func @test_neg_tensor(%out: tensor<4x65536xi32>, %in: tensor<4x65536xi32>) -> tensor<4x65536xi32> {
+    // CHECK: %{{.*}} = cheddar_gpu.neg %{{.*}}, %{{.*}} <{{.*}}in_form = eval{{.*}}> : tensor<4x65536xi32> -> tensor<4x65536xi32>
+    %res = cheddar_gpu.neg %out, %in <{
+      in_form = #cheddar_gpu.form<eval>,
+      out_form = #cheddar_gpu.form<eval>
+    }> : tensor<4x65536xi32> -> tensor<4x65536xi32>
+    return %res : tensor<4x65536xi32>
+  }
+
 }
