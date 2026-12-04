@@ -48,8 +48,14 @@ LogicalResult verifyLimbRange(Operation* op,
 
 LogicalResult verifyLimbRange(Operation* op,
                               std::optional<ArrayRef<int64_t>> range,
-                              Value operand, StringRef /*attrName*/) {
+                              Value operand, StringRef attrName) {
   if (!range) return success();
+  // In tensor form an op defines its whole result, so it cannot be restricted
+  // to a range of limbs.
+  if (::llvm::isa<TensorType>(operand.getType())) {
+    return op->emitOpError()
+           << "'" << attrName << "' is not supported on tensor operands";
+  }
   auto memrefType = ::llvm::dyn_cast<MemRefType>(operand.getType());
   if (!memrefType || memrefType.getRank() < 1) return success();
   return verifyLimbRange(op, range, memrefType.getDimSize(0));

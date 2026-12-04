@@ -32,28 +32,31 @@ namespace {
 //
 // - Inputs are read. An init is written, and is read only if the op declares
 //   `readsDpsInit()`.
-// - The ops are elementwise, so an input may share its buffer with an init and
-//   the op can bufferize in place.
+// - If `IsElementwise` is set, an input may share its buffer with an init and
+//   the op can bufferize in place. Otherwise (e.g. permute, which reads other
+//   coefficients than the one it writes) the init gets a buffer of its own
+//   whenever it would alias an input.
 // - Bufferizing rebuilds the op on buffers with no results. Each result is
 //   replaced by the buffer of its tied init.
 //
 // The ops require all of their polynomial operands to have the same type, so
 // buffers that disagree on layout are first cast to a common type.
-template <typename OpTy>
+template <typename OpTy, bool IsElementwise = true>
 struct CheddarGPUDpsModel
     : public bufferization::DstBufferizableOpInterfaceExternalModel<
-          CheddarGPUDpsModel<OpTy>, OpTy> {
+          CheddarGPUDpsModel<OpTy, IsElementwise>, OpTy> {
   bool bufferizesToMemoryRead(Operation* op, OpOperand& opOperand,
                               const bufferization::AnalysisState& state) const {
     auto dstOp = cast<DestinationStyleOpInterface>(op);
     return !dstOp.isDpsInit(&opOperand) || OpTy::readsDpsInit();
   }
 
-  // An op may read and write the same (equivalent) buffer without a conflict.
+  // Whether the op may read and write the same (equivalent) buffer without a
+  // conflict.
   bool bufferizesToElementwiseAccess(Operation* op,
                                      const bufferization::AnalysisState& state,
                                      ArrayRef<OpOperand*> opOperands) const {
-    return true;
+    return IsElementwise;
   }
 
   // Rebuild the op on buffers with no results; each result is replaced by the
@@ -136,5 +139,8 @@ void mlir::heir::cheddar_gpu::registerBufferizableOpInterfaceExternalModels(
     AddOp::attachInterface<CheddarGPUDpsModel<AddOp>>(*ctx);
     SubOp::attachInterface<CheddarGPUDpsModel<SubOp>>(*ctx);
     MulOp::attachInterface<CheddarGPUDpsModel<MulOp>>(*ctx);
+    NegOp::attachInterface<CheddarGPUDpsModel<NegOp>>(*ctx);
+    PermuteOp::attachInterface<
+        CheddarGPUDpsModel<PermuteOp, /*IsElementwise=*/false>>(*ctx);
   });
 }

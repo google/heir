@@ -110,8 +110,9 @@ defvar CheddarGPU_UnaryBuilders = [
                  "::mlir::heir::cheddar_gpu::FormAttr":$out_form,
                  CArg<"::mlir::DenseI64ArrayAttr", "{}">:$in_limb_range,
                  CArg<"::mlir::DenseI64ArrayAttr", "{}">:$out_limb_range), [{
-      build($_builder, $_state, out, in, in_form, out_form,
-            in_limb_range, out_limb_range, /*num_aux=*/::mlir::IntegerAttr{});
+      build($_builder, $_state, /*resultTypes=*/::mlir::TypeRange{},
+            out, in, in_form, out_form, in_limb_range, out_limb_range,
+            /*num_aux=*/::mlir::IntegerAttr{});
   }]>,
   OpBuilder<(ins "::mlir::Value":$out,
                  "::mlir::Value":$in,
@@ -119,10 +120,34 @@ defvar CheddarGPU_UnaryBuilders = [
                  "::mlir::heir::cheddar_gpu::Form":$out_form,
                  CArg<"::mlir::DenseI64ArrayAttr", "{}">:$in_limb_range,
                  CArg<"::mlir::DenseI64ArrayAttr", "{}">:$out_limb_range), [{
-      build($_builder, $_state, out, in, in_form, out_form,
-            in_limb_range, out_limb_range, /*num_aux=*/::mlir::IntegerAttr{});
+      build($_builder, $_state, /*resultTypes=*/::mlir::TypeRange{},
+            out, in, in_form, out_form, in_limb_range, out_limb_range,
+            /*num_aux=*/::mlir::IntegerAttr{});
   }]>
 ];
+
+// Traits and class members shared by the destination-style ops, which follow
+// the convention described on CheddarGPU_BinaryOpBase.
+defvar CheddarGPU_DpsTraits = [
+  DestinationStyleOpInterface,
+  DeclareOpInterfaceMethods<MemoryEffectsOpInterface>
+];
+
+defvar CheddarGPU_DpsExtraClassDeclaration = [{
+    ::mlir::MutableOperandRange getDpsInitsMutable() {
+      return getOutMutable();
+    }
+    static constexpr bool readsDpsInit() { return false; }
+}];
+
+defvar CheddarGPU_DpsExtraClassDefinition = [{
+    void $cppClass::getEffects(::llvm::SmallVectorImpl<
+        ::mlir::SideEffects::EffectInstance<::mlir::MemoryEffects::Effect>>
+            &effects) {
+      ::mlir::heir::cheddar_gpu::getDpsMemoryEffects(
+          getOperation(), readsDpsInit(), effects);
+    }
+}];
 
 //===----------------------------------------------------------------------===//
 // Operation Families
@@ -140,10 +165,8 @@ class CheddarGPU_BinaryOpBase<string mnemonic, list<Trait> traits = [],
                               bit hasForms = 1>
     : CheddarGPU_Op<mnemonic, !listconcat([
         AllTypesMatch<["out", "lhs", "rhs"]>,
-        CheddarGPU_NumAuxWithinOut,
-        DestinationStyleOpInterface,
-        DeclareOpInterfaceMethods<MemoryEffectsOpInterface>
-      ], traits)> {
+        CheddarGPU_NumAuxWithinOut
+      ], CheddarGPU_DpsTraits, traits)> {
   let arguments = !con(
     (ins
       Arg<CheddarGPU_PolyLike, "destination buffer or tensor init">:$out,
@@ -162,25 +185,15 @@ class CheddarGPU_BinaryOpBase<string mnemonic, list<Trait> traits = [],
     $out `,` $lhs `,` $rhs prop-dict attr-dict `:` type($out) (`->` type($result)^)?
   }];
 
-  let extraClassDeclaration = [{
-    ::mlir::MutableOperandRange getDpsInitsMutable() {
-      return getOutMutable();
-    }
-    static constexpr bool readsDpsInit() { return false; }
-  }];
-
-  let extraClassDefinition = [{
-    void $cppClass::getEffects(::llvm::SmallVectorImpl<
-        ::mlir::SideEffects::EffectInstance<::mlir::MemoryEffects::Effect>>
-            &effects) {
-      ::mlir::heir::cheddar_gpu::getDpsMemoryEffects(
-          getOperation(), readsDpsInit(), effects);
-    }
-  }];
+  let extraClassDeclaration = CheddarGPU_DpsExtraClassDeclaration;
+  let extraClassDefinition = CheddarGPU_DpsExtraClassDefinition;
 }
 
-// Unary element-wise operations on single polynomial buffers (neg).
+// Unary operations on single polynomial buffers or tensors (neg, permute).
 // Ops that accept only one form set `hasForms = 0`; their forms are implied.
+//
+// These ops follow the same destination-style convention as the binary ops.
+// Limb ranges are only supported in buffer form.
 class CheddarGPU_UnaryOpBase<string mnemonic, dag extraAttrs = (ins),
                              list<OpBuilder> opBuilders = [], list<Trait> traits = [],
                              bit hasForms = 1>
@@ -191,11 +204,11 @@ class CheddarGPU_UnaryOpBase<string mnemonic, dag extraAttrs = (ins),
           {"in_limb_range",  getInLimbRange(),  {getIn()}},
         } }]>,
         CheddarGPU_NumAuxWithinOut
-      ], traits)> {
+      ], CheddarGPU_DpsTraits, traits)> {
   let arguments = !con(
     (ins
-      Arg<CheddarGPU_PolyBuffer, "destination buffer", [MemWrite]>:$out,
-      Arg<CheddarGPU_PolyBuffer, "input polynomial buffer", [MemRead]>:$in
+      Arg<CheddarGPU_PolyLike, "destination buffer or tensor init">:$out,
+      Arg<CheddarGPU_PolyLike, "input polynomial">:$in
     ),
     !if(hasForms, CheddarGPU_UnaryForms, (ins)),
     extraAttrs,
@@ -203,10 +216,15 @@ class CheddarGPU_UnaryOpBase<string mnemonic, dag extraAttrs = (ins),
     (ins OptionalAttr<NonNegI64Attr>:$num_aux)
   );
 
+  let results = (outs Variadic<CheddarGPU_PolyTensor>:$result);
+
   let builders = opBuilders;
   let assemblyFormat = [{
-    $out `,` $in prop-dict attr-dict `:` type($out)
+    $out `,` $in prop-dict attr-dict `:` type($out) (`->` type($result)^)?
   }];
+
+  let extraClassDeclaration = CheddarGPU_DpsExtraClassDeclaration;
+  let extraClassDefinition = CheddarGPU_DpsExtraClassDefinition;
 }
 
 // Element-wise operations with per-limb constants (add_const, sub_const,
@@ -422,7 +440,7 @@ def CheddarGPU_SubOp : CheddarGPU_BinaryOpBase<"sub", [
 
 def CheddarGPU_NegOp : CheddarGPU_UnaryOpBase<"neg", (ins), CheddarGPU_UnaryBuilders, [
     CheddarGPU_FormsMatch<["in_form", "out_form"]>]> {
-  let summary = "Pointwise modular negation of a polynomial buffer";
+  let summary = "Pointwise modular negation of an RNS polynomial";
   let description = [{
     Mirrors Cheddar's `kernel::Neg` and `ElementWiseHandler::Neg` in `ElementWise.cu`.
     Computes `out = -in mod Q` limb-wise, where the limbs of `Q` are defined

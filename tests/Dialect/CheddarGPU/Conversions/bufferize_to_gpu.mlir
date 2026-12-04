@@ -94,4 +94,34 @@ module attributes {
     }> : tensor<4x65536xi32> -> tensor<4x65536xi32>
     return %0 : tensor<4x65536xi32>
   }
+
+  // (f) In-place neg: bufferizes with no allocs and lowers to gpu.launch_func
+  // CHECK: func.func @test_neg_inplace
+  // CHECK-NOT: memref.alloc
+  // CHECK-NOT: memref.copy
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_neg_w32_deg65536
+  func.func @test_neg_inplace(%out: tensor<4x65536xi32>, %in: tensor<4x65536xi32>) -> tensor<4x65536xi32> {
+    %0 = cheddar_gpu.neg %out, %in <{
+      in_form = #eval,
+      out_form = #eval,
+      num_aux = 1 : i64
+    }> : tensor<4x65536xi32> -> tensor<4x65536xi32>
+    return %0 : tensor<4x65536xi32>
+  }
+
+  // (g) Neg of its own input: the input is still live afterwards, so One-Shot
+  // Bufferize allocates a new buffer for the result. As for add, no memref.copy
+  // is needed because neg does not read its init.
+  // CHECK: func.func @test_neg_outofplace
+  // CHECK: memref.alloc
+  // CHECK-NOT: memref.copy
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_neg_w32_deg65536
+  func.func @test_neg_outofplace(%in: tensor<4x65536xi32>) -> (tensor<4x65536xi32>, tensor<4x65536xi32>) {
+    %0 = cheddar_gpu.neg %in, %in <{
+      in_form = #eval,
+      out_form = #eval,
+      num_aux = 1 : i64
+    }> : tensor<4x65536xi32> -> tensor<4x65536xi32>
+    return %0, %in : tensor<4x65536xi32>, tensor<4x65536xi32>
+  }
 }
