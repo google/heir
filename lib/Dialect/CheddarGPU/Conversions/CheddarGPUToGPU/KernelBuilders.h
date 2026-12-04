@@ -63,6 +63,12 @@ gpu::GPUFuncOp getOrCreateKernel(
     llvm::function_ref<void(OpBuilder& b, Location loc, Block* entryBlock)>
         bodyBuilder);
 
+/// Emits a 1-D gpu.launch_func for `kernelFunc` with `totalThreads` threads
+/// partitioned into blocks of `blockDim` threads.
+void emit1DLaunch(ImplicitLocOpBuilder& b, gpu::GPUFuncOp kernelFunc,
+                  int64_t totalThreads, ValueRange launchArgs,
+                  int64_t blockDim = 256);
+
 }  // namespace cheddar_gpu
 }  // namespace heir
 }  // namespace mlir

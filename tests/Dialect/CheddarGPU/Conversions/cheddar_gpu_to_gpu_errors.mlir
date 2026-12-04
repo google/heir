@@ -253,3 +253,73 @@ module attributes {cheddar_gpu.params = #params} {
     return
   }
 }
+
+// -----
+
+module {
+  func.func @test_copy_non_identity_layout(%out: memref<1x256xi32>, %in: memref<1x256xi32, strided<[?, ?], offset: ?>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space, but got 'memref<1x256xi32, strided<[?, ?], offset: ?>>'}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.copy'}}
+    "cheddar_gpu.copy"(%out, %in) : (memref<1x256xi32>, memref<1x256xi32, strided<[?, ?], offset: ?>>) -> ()
+    return
+  }
+}
+
+// -----
+
+module {
+  func.func @test_copy_non_default_memory_space(%out: memref<1x256xi32, 1>, %in: memref<1x256xi32>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space, but got 'memref<1x256xi32, 1>'}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.copy'}}
+    "cheddar_gpu.copy"(%out, %in) : (memref<1x256xi32, 1>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+module {
+  func.func @test_zero_pad_non_identity_layout(%out: memref<1x256xi32, strided<[?, ?], offset: ?>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space, but got 'memref<1x256xi32, strided<[?, ?], offset: ?>>'}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.zero_pad'}}
+    "cheddar_gpu.zero_pad"(%out) <{
+      limb_range = array<i64: 0, 1>
+    }> : (memref<1x256xi32, strided<[?, ?], offset: ?>>) -> ()
+    return
+  }
+}
+
+// -----
+
+module {
+  func.func @test_copy_non_power_of_2_degree(%out: memref<1x768xi32>, %in: memref<1x768xi32>) {
+    // expected-error @below {{operand degree (768) must be a power of 2}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.copy'}}
+    "cheddar_gpu.copy"(%out, %in) : (memref<1x768xi32>, memref<1x768xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+module {
+  func.func @test_zero_pad_non_power_of_2_degree(%out: memref<1x768xi32>) {
+    // expected-error @below {{operand degree (768) must be a power of 2}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.zero_pad'}}
+    "cheddar_gpu.zero_pad"(%out) <{
+      limb_range = array<i64: 0, 1>
+    }> : (memref<1x768xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+module {
+  func.func @test_copy_zero_degree(%out: memref<1x0xi32>, %in: memref<1x0xi32>) {
+    // expected-error @below {{limb count (1) and degree (0) must be positive}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.copy'}}
+    "cheddar_gpu.copy"(%out, %in) : (memref<1x0xi32>, memref<1x0xi32>) -> ()
+    return
+  }
+}

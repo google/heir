@@ -97,6 +97,43 @@ struct LimbCoordAndPrime {
   Value q;
 };
 
+static FailureOr<int64_t> validateLaunchGeometry(Operation* op,
+                                                 int64_t limbCount,
+                                                 int64_t degree) {
+  if (limbCount <= 0 || degree <= 0) {
+    return op->emitOpError(
+        llvm::formatv("limb count ({0}) and degree ({1}) must be positive",
+                      limbCount, degree));
+  }
+  // Overflow guard: thread indexing and limb offset arithmetic within the
+  // kernel are computed using 32-bit signed integers. Check bounds before
+  // multiplying limbCount * degree to avoid signed int64_t overflow.
+  constexpr int64_t kMaxI32 = std::numeric_limits<int32_t>::max();
+  if (limbCount > kMaxI32 || degree > kMaxI32) {
+    return op->emitOpError(
+        "elements or total threads exceed 32-bit signed integer range");
+  }
+  if (!llvm::isPowerOf2_64(static_cast<uint64_t>(degree))) {
+    return op->emitOpError(
+        llvm::formatv("operand degree ({0}) must be a power of 2", degree));
+  }
+  int64_t totalThreads = limbCount * degree;
+  if (totalThreads > kMaxI32) {
+    return op->emitOpError(
+        "elements or total threads exceed 32-bit signed integer range");
+  }
+
+  // Launch geometry: One thread processes one (limb, coeff) element.
+  // Using 1-D block dimension kBlockDim=256, enforce divisibility by kBlockDim.
+  if (totalThreads % kBlockDim != 0) {
+    return op->emitOpError(
+        llvm::formatv("total threads ({0}) must be positive and divisible by "
+                      "block dimension ({1})",
+                      totalThreads, kBlockDim));
+  }
+  return totalThreads;
+}
+
 static FailureOr<ElementwiseLaunchInfo> extractElementwiseInfo(
     Operation* op, Type outBufType, std::optional<int64_t> numAuxAttr) {
   if (auto dstOp = dyn_cast<DestinationStyleOpInterface>(op)) {
@@ -152,43 +189,23 @@ static FailureOr<ElementwiseLaunchInfo> extractElementwiseInfo(
         numQ, auxStart));
   }
 
-  // Overflow guard: thread indexing and limb offset arithmetic within the
-  // kernel are computed using 32-bit signed integers. Check bounds before
-  // multiplying outCount * degree to avoid signed int64_t overflow.
-  constexpr int64_t kMaxI32 = std::numeric_limits<int32_t>::max();
-  if (outCount <= 0 || outCount > kMaxI32 || degree <= 0 || degree > kMaxI32) {
-    return op->emitOpError(
-        "elements or total threads exceed 32-bit signed integer range");
-  }
-  int64_t totalThreads = outCount * degree;
-  if (totalThreads > kMaxI32) {
-    return op->emitOpError(
-        "elements or total threads exceed 32-bit signed integer range");
-  }
-
-  // Launch geometry: One thread processes one (limb, coeff) element.
-  // Using 1-D block dimension kBlockDim=256, the 1-D grid size is
-  // (outCount * degree) / 256. Enforce that total threads is evenly divisible
-  // by kBlockDim.
-  if (totalThreads % kBlockDim != 0) {
-    return op->emitOpError(
-        llvm::formatv("total threads ({0}) must be positive and divisible by "
-                      "block dimension ({1})",
-                      totalThreads, kBlockDim));
-  }
+  FailureOr<int64_t> totalThreads =
+      validateLaunchGeometry(op, outCount, degree);
+  if (failed(totalThreads)) return failure();
 
   return ElementwiseLaunchInfo{
-      outCount, degree,   word,         totalLimbs,
-      numQ,     auxStart, totalThreads, outType.getElementType()};
+      outCount, degree,   word,          totalLimbs,
+      numQ,     auxStart, *totalThreads, outType.getElementType()};
 }
 
-// Emits GPU thread indexing to map the current 1-D thread ID to its
-// (localLimbIndex, coeffIndex) pair and loads the corresponding prime modulus
-// `q` from `@__cheddar_primes`, offsetting main limbs by `primeOffsetArg` and
-// auxiliary limbs (>= `numQArg`) into `auxStartArg`.
-static LimbCoordAndPrime emitThreadLimbAndPrime(
-    ImplicitLocOpBuilder& ib, int64_t degree, uint32_t word, size_t totalLimbs,
-    Value primeOffsetArg, Value numQArg, Value auxStartArg) {
+struct ThreadLimbAndCoeff {
+  Value localLimb;
+  Value coeffIndex;
+  Value localLimbIndex;
+};
+
+static ThreadLimbAndCoeff emitThreadLimbAndCoeff(ImplicitLocOpBuilder& ib,
+                                                 int64_t degree) {
   Type i32Type = ib.getI32Type();
   Type indexType = ib.getIndexType();
 
@@ -213,13 +230,29 @@ static LimbCoordAndPrime emitThreadLimbAndPrime(
   Value localLimb = arith::ShRUIOp::create(ib, tid, cLog2Degree);
   Value coeff = arith::AndIOp::create(ib, tid, cDegreeM1);
 
+  Value coeffIndex = arith::IndexCastOp::create(ib, indexType, coeff);
+  Value localLimbIndex = arith::IndexCastOp::create(ib, indexType, localLimb);
+  return {localLimb, coeffIndex, localLimbIndex};
+}
+
+// Emits GPU thread indexing to map the current 1-D thread ID to its
+// (localLimbIndex, coeffIndex) pair and loads the corresponding prime modulus
+// `q` from `@__cheddar_primes`, offsetting main limbs by `primeOffsetArg` and
+// auxiliary limbs (>= `numQArg`) into `auxStartArg`.
+static LimbCoordAndPrime emitThreadLimbAndPrime(
+    ImplicitLocOpBuilder& ib, int64_t degree, uint32_t word, size_t totalLimbs,
+    Value primeOffsetArg, Value numQArg, Value auxStartArg) {
+  ThreadLimbAndCoeff coord = emitThreadLimbAndCoeff(ib, degree);
+  Type indexType = ib.getIndexType();
+
   // Map local limb index to absolute index in @__cheddar_primes:
   // limbs < numQ use primeOffset + localLimb;
   // aux limbs (>= numQ) use auxStart + (localLimb - numQ).
-  Value isAux =
-      arith::CmpIOp::create(ib, arith::CmpIPredicate::sge, localLimb, numQArg);
-  Value qLimbAbsIndex = arith::AddIOp::create(ib, localLimb, primeOffsetArg);
-  Value auxOffset = arith::SubIOp::create(ib, localLimb, numQArg);
+  Value isAux = arith::CmpIOp::create(ib, arith::CmpIPredicate::sge,
+                                      coord.localLimb, numQArg);
+  Value qLimbAbsIndex =
+      arith::AddIOp::create(ib, coord.localLimb, primeOffsetArg);
+  Value auxOffset = arith::SubIOp::create(ib, coord.localLimb, numQArg);
   Value auxLimbAbsIndex = arith::AddIOp::create(ib, auxOffset, auxStartArg);
   Value limbAbsIndex =
       arith::SelectOp::create(ib, isAux, auxLimbAbsIndex, qLimbAbsIndex);
@@ -227,10 +260,7 @@ static LimbCoordAndPrime emitThreadLimbAndPrime(
   Value primeIndex = arith::IndexCastOp::create(ib, indexType, limbAbsIndex);
   Value primesMemref = getDevicePrimesGlobal(ib, word, totalLimbs);
   Value q = memref::LoadOp::create(ib, primesMemref, ValueRange{primeIndex});
-
-  Value coeffIndex = arith::IndexCastOp::create(ib, indexType, coeff);
-  Value localLimbIndex = arith::IndexCastOp::create(ib, indexType, localLimb);
-  return {localLimbIndex, coeffIndex, q};
+  return {coord.localLimbIndex, coord.coeffIndex, q};
 }
 
 // Generic elementwise lowering helper for ops with `outBuffers.size()` output
@@ -326,15 +356,7 @@ static LogicalResult rewriteElementwiseOp(
   launchArgs.push_back(arith::ConstantIntOp::create(b, info.numQ, 32));
   launchArgs.push_back(arith::ConstantIntOp::create(b, info.auxStart, 32));
 
-  int64_t gridDimX = info.totalThreads / kBlockDim;
-  Value c1 = arith::ConstantIndexOp::create(b, 1);
-  Value gridX = arith::ConstantIndexOp::create(b, gridDimX);
-  Value blockX = arith::ConstantIndexOp::create(b, kBlockDim);
-
-  gpu::LaunchFuncOp::create(b, op->getLoc(), kernelFunc,
-                            gpu::KernelDim3{gridX, c1, c1},
-                            gpu::KernelDim3{blockX, c1, c1},
-                            /*dynamicSharedMemorySize=*/Value(), launchArgs);
+  emit1DLaunch(b, kernelFunc, info.totalThreads, launchArgs, kBlockDim);
 
   rewriter.eraseOp(op);
   return success();
@@ -558,15 +580,10 @@ static LogicalResult rewriteConstElementwiseOp(
   Value numQVal = arith::ConstantIntOp::create(b, info.numQ, 32);
   Value auxStartVal = arith::ConstantIntOp::create(b, info.auxStart, 32);
 
-  int64_t gridDimX = info.totalThreads / kBlockDim;
-  Value c1 = arith::ConstantIndexOp::create(b, 1);
-  Value gridX = arith::ConstantIndexOp::create(b, gridDimX);
-  Value blockX = arith::ConstantIndexOp::create(b, kBlockDim);
-
-  gpu::LaunchFuncOp::create(
-      b, op.getLoc(), kernelFunc, gpu::KernelDim3{gridX, c1, c1},
-      gpu::KernelDim3{blockX, c1, c1}, /*dynamicSharedMemorySize=*/Value(),
-      ValueRange{outDyn, inDyn, cstDyn, primeOffsetVal, numQVal, auxStartVal});
+  emit1DLaunch(
+      b, kernelFunc, info.totalThreads,
+      ValueRange{outDyn, inDyn, cstDyn, primeOffsetVal, numQVal, auxStartVal},
+      kBlockDim);
 
   rewriter.eraseOp(op);
   return success();
@@ -614,6 +631,162 @@ struct ConvertSubOppositeConstOp : public OpRewritePattern<SubOppositeConstOp> {
   }
 };
 
+// 10. CopyOp: out[outStart + l, i] = in[inStart + l, i]
+struct ConvertCopyOp : public OpRewritePattern<CopyOp> {
+  using OpRewritePattern<CopyOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(CopyOp op,
+                                PatternRewriter& rewriter) const override {
+    auto inType = cast<MemRefType>(op.getIn().getType());
+    auto outType = cast<MemRefType>(op.getOut().getType());
+    int64_t degree = inType.getDimSize(1);
+    unsigned word = inType.getElementTypeBitWidth();
+
+    int64_t inStart = 0;
+    int64_t inCount = inType.getDimSize(0);
+    if (auto range = op.getInLimbRange()) {
+      inStart = (*range)[0];
+      inCount = (*range)[1];
+    }
+    int64_t outStart = 0;
+    int64_t outCount = outType.getDimSize(0);
+    if (auto range = op.getOutLimbRange()) {
+      outStart = (*range)[0];
+      outCount = (*range)[1];
+    }
+
+    if (inCount != outCount) {
+      return op.emitOpError("copy limb count mismatch");
+    }
+    if (inCount == 0) {
+      rewriter.eraseOp(op);
+      return success();
+    }
+
+    if (failed(validateKernelBufferType(op, inType)) ||
+        failed(validateKernelBufferType(op, outType))) {
+      return failure();
+    }
+
+    FailureOr<int64_t> totalThreads =
+        validateLaunchGeometry(op, inCount, degree);
+    if (failed(totalThreads)) return failure();
+
+    ImplicitLocOpBuilder b(op.getLoc(), rewriter);
+    auto module = op->getParentOfType<ModuleOp>();
+    gpu::GPUModuleOp gpuMod = getOrCreateGpuModule(module);
+
+    std::string kernelName =
+        llvm::formatv("cheddar_gpu_copy_w{0}_deg{1}", word, degree);
+
+    Type elemType = inType.getElementType();
+    auto dynMemrefType =
+        MemRefType::get({ShapedType::kDynamic, degree}, elemType);
+    Type indexType = b.getIndexType();
+    auto kernelType = FunctionType::get(
+        b.getContext(), {dynMemrefType, dynMemrefType, indexType, indexType},
+        {});
+
+    gpu::GPUFuncOp kernelFunc = getOrCreateKernel(
+        gpuMod, kernelName, kernelType,
+        [&](OpBuilder& kb, Location loc, Block* entryBlock) {
+          ImplicitLocOpBuilder ib(loc, kb);
+          Value outArg = entryBlock->getArgument(0);
+          Value inArg = entryBlock->getArgument(1);
+          Value outStartArg = entryBlock->getArgument(2);
+          Value inStartArg = entryBlock->getArgument(3);
+
+          ThreadLimbAndCoeff coord = emitThreadLimbAndCoeff(ib, degree);
+          Value inLimb =
+              arith::AddIOp::create(ib, coord.localLimbIndex, inStartArg);
+          Value outLimb =
+              arith::AddIOp::create(ib, coord.localLimbIndex, outStartArg);
+
+          Value val = memref::LoadOp::create(
+              ib, inArg, ValueRange{inLimb, coord.coeffIndex});
+          memref::StoreOp::create(ib, val, outArg,
+                                  ValueRange{outLimb, coord.coeffIndex});
+          gpu::ReturnOp::create(ib);
+        });
+
+    Value outDyn = castToDynamicFirstDim(b, op.getLoc(), op.getOut());
+    Value inDyn = castToDynamicFirstDim(b, op.getLoc(), op.getIn());
+    Value outStartVal = arith::ConstantIndexOp::create(b, outStart);
+    Value inStartVal = arith::ConstantIndexOp::create(b, inStart);
+
+    emit1DLaunch(b, kernelFunc, *totalThreads,
+                 ValueRange{outDyn, inDyn, outStartVal, inStartVal}, kBlockDim);
+
+    rewriter.eraseOp(op);
+    return success();
+  }
+};
+
+// 11. ZeroPadOp: zero-fill limb range [start, end)
+struct ConvertZeroPadOp : public OpRewritePattern<ZeroPadOp> {
+  using OpRewritePattern<ZeroPadOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(ZeroPadOp op,
+                                PatternRewriter& rewriter) const override {
+    auto outType = cast<MemRefType>(op.getOut().getType());
+    int64_t degree = outType.getDimSize(1);
+    unsigned word = outType.getElementTypeBitWidth();
+
+    ArrayRef<int64_t> range = op.getLimbRange();
+    int64_t start = range[0];
+    int64_t end = range[1];
+    int64_t count = end - start;
+    if (count <= 0) {
+      rewriter.eraseOp(op);
+      return success();
+    }
+
+    if (failed(validateKernelBufferType(op, outType))) return failure();
+
+    FailureOr<int64_t> totalThreads = validateLaunchGeometry(op, count, degree);
+    if (failed(totalThreads)) return failure();
+
+    ImplicitLocOpBuilder b(op.getLoc(), rewriter);
+    auto module = op->getParentOfType<ModuleOp>();
+    gpu::GPUModuleOp gpuMod = getOrCreateGpuModule(module);
+
+    std::string kernelName =
+        llvm::formatv("cheddar_gpu_zero_pad_w{0}_deg{1}", word, degree);
+
+    Type elemType = outType.getElementType();
+    auto dynMemrefType =
+        MemRefType::get({ShapedType::kDynamic, degree}, elemType);
+    Type indexType = b.getIndexType();
+    auto kernelType =
+        FunctionType::get(b.getContext(), {dynMemrefType, indexType}, {});
+
+    gpu::GPUFuncOp kernelFunc = getOrCreateKernel(
+        gpuMod, kernelName, kernelType,
+        [&](OpBuilder& kb, Location loc, Block* entryBlock) {
+          ImplicitLocOpBuilder ib(loc, kb);
+          Value outArg = entryBlock->getArgument(0);
+          Value startLimbArg = entryBlock->getArgument(1);
+
+          ThreadLimbAndCoeff coord = emitThreadLimbAndCoeff(ib, degree);
+          Value outLimb =
+              arith::AddIOp::create(ib, coord.localLimbIndex, startLimbArg);
+          Value zero = arith::ConstantIntOp::create(ib, elemType, 0);
+          memref::StoreOp::create(ib, zero, outArg,
+                                  ValueRange{outLimb, coord.coeffIndex});
+          gpu::ReturnOp::create(ib);
+        });
+
+    Value outDyn = castToDynamicFirstDim(b, op.getLoc(), op.getOut());
+    Value startVal = arith::ConstantIndexOp::create(b, start);
+
+    emit1DLaunch(b, kernelFunc, *totalThreads, ValueRange{outDyn, startVal},
+                 kBlockDim);
+
+    rewriter.eraseOp(op);
+    return success();
+  }
+};
+
 struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
   using impl::CheddarGPUToGPUBase<CheddarGPUToGPU>::CheddarGPUToGPUBase;
 
@@ -622,15 +795,17 @@ struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
     ModuleOp module = getOperation();
 
     RewritePatternSet patterns(context);
-    patterns.add<ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op,
-                 ConvertSub2Op, ConvertNeg2Op, ConvertAddConstOp,
-                 ConvertSubConstOp, ConvertSubOppositeConstOp>(context);
+    patterns
+        .add<ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op,
+             ConvertSub2Op, ConvertNeg2Op, ConvertAddConstOp, ConvertSubConstOp,
+             ConvertSubOppositeConstOp, ConvertCopyOp, ConvertZeroPadOp>(
+            context);
 
     ConversionTarget target(*context);
     target.addLegalDialect<arith::ArithDialect, gpu::GPUDialect,
                            memref::MemRefDialect>();
     target.addIllegalOp<AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op, AddConstOp,
-                        SubConstOp, SubOppositeConstOp>();
+                        SubConstOp, SubOppositeConstOp, CopyOp, ZeroPadOp>();
 
     if (failed(applyPartialConversion(module, target, std::move(patterns)))) {
       signalPassFailure();

@@ -24,6 +24,8 @@ module attributes {cheddar_gpu.params = #params} {
   // CHECK:     %[[TID:.*]] = arith.addi %[[BX_DIM]], %[[TX]] : i32
   // CHECK:     %[[LOCAL_LIMB:.*]] = arith.shrui %[[TID]], %{{.*}} : i32
   // CHECK:     %[[COEFF:.*]] = arith.andi %[[TID]], %{{.*}} : i32
+  // CHECK:     %[[COEFF_IDX:.*]] = arith.index_cast %[[COEFF]] : i32 to index
+  // CHECK:     %[[LOCAL_LIMB_IDX:.*]] = arith.index_cast %[[LOCAL_LIMB]] : i32 to index
   // CHECK:     %[[IS_AUX:.*]] = arith.cmpi sge, %[[LOCAL_LIMB]], %[[ARG4]] : i32
   // CHECK:     %[[Q_ABS_LIMB:.*]] = arith.addi %[[LOCAL_LIMB]], %[[ARG3]] : i32
   // CHECK:     %[[AUX_OFFSET:.*]] = arith.subi %[[LOCAL_LIMB]], %[[ARG4]] : i32
@@ -32,8 +34,6 @@ module attributes {cheddar_gpu.params = #params} {
   // CHECK:     %[[ABS_LIMB_IDX:.*]] = arith.index_cast %[[ABS_LIMB]] : i32 to index
   // CHECK:     %[[PRIMES:.*]] = memref.get_global @__cheddar_primes : memref<4xi32>
   // CHECK:     %[[Q:.*]] = memref.load %[[PRIMES]][%[[ABS_LIMB_IDX]]] : memref<4xi32>
-  // CHECK:     %[[COEFF_IDX:.*]] = arith.index_cast %[[COEFF]] : i32 to index
-  // CHECK:     %[[LOCAL_LIMB_IDX:.*]] = arith.index_cast %[[LOCAL_LIMB]] : i32 to index
   // CHECK:     %[[LHS:.*]] = memref.load %[[ARG1]][%[[LOCAL_LIMB_IDX]], %[[COEFF_IDX]]]
   // CHECK:     %[[RHS:.*]] = memref.load %[[ARG2]][%[[LOCAL_LIMB_IDX]], %[[COEFF_IDX]]]
   // CHECK:     %[[SUM:.*]] = arith.addi %[[LHS]], %[[RHS]] : i32
@@ -80,21 +80,6 @@ module attributes {cheddar_gpu.params = #params} {
   // CHECK:   }
 
   // CHECK:   gpu.func @cheddar_gpu_neg_2_w32_deg65536
-  // CHECK:     gpu.return
-  // CHECK:   }
-
-  // CHECK:   gpu.func @cheddar_gpu_add_const_w32_deg65536
-  // CHECK:     memref.load %{{.*}}[%{{.*}}] : memref<?xi32>
-  // CHECK:     gpu.return
-  // CHECK:   }
-
-  // CHECK:   gpu.func @cheddar_gpu_sub_const_w32_deg65536
-  // CHECK:     memref.load %{{.*}}[%{{.*}}] : memref<?xi32>
-  // CHECK:     gpu.return
-  // CHECK:   }
-
-  // CHECK:   gpu.func @cheddar_gpu_sub_opposite_const_w32_deg65536
-  // CHECK:     memref.load %{{.*}}[%{{.*}}] : memref<?xi32>
   // CHECK:     gpu.return
   // CHECK:   }
 
@@ -219,27 +204,6 @@ module attributes {cheddar_gpu.params = #params} {
     return
   }
 
-  // CHECK: func.func @test_const_ops
-  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_add_const_w32_deg65536
-  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_sub_const_w32_deg65536
-  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_sub_opposite_const_w32_deg65536
-  func.func @test_const_ops(
-      %out: memref<3x65536xi32>, %in: memref<3x65536xi32>, %cst: memref<3xi32>) {
-    cheddar_gpu.add_const %out, %in, %cst <{
-      in_form = #eval,
-      out_form = #eval
-    }> : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
-    cheddar_gpu.sub_const %out, %in, %cst <{
-      in_form = #eval,
-      out_form = #eval
-    }> : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
-    cheddar_gpu.sub_opposite_const %out, %in, %cst <{
-      in_form = #eval,
-      out_form = #eval
-    }> : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
-    return
-  }
-
   // CHECK: func.func @test_add_and_sub
   // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_add_w32_deg65536
   // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_sub_w32_deg65536
@@ -293,6 +257,79 @@ module attributes {cheddar_gpu.params = #params_64} {
       out_form = #eval,
       num_aux = 1 : i64
     }> : memref<4x65536xi64>
+    return
+  }
+}
+
+// -----
+
+module {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK:   gpu.func @cheddar_gpu_copy_w32_deg65536
+  // CHECK:     memref.load
+  // CHECK:     memref.store
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_zero_pad_w32_deg65536
+  // CHECK:     arith.constant 0 : i32
+  // CHECK:     memref.store
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_copy_and_zero_pad
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_copy_w32_deg65536
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_zero_pad_w32_deg65536
+  func.func @test_copy_and_zero_pad(
+      %out: memref<4x65536xi32>, %in: memref<2x65536xi32>) {
+    "cheddar_gpu.copy"(%out, %in) <{
+      in_limb_range = array<i64: 0, 2>,
+      out_limb_range = array<i64: 0, 2>
+    }> : (memref<4x65536xi32>, memref<2x65536xi32>) -> ()
+    "cheddar_gpu.zero_pad"(%out) <{
+      limb_range = array<i64: 2, 4>
+    }> : (memref<4x65536xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params_const = #cheddar_gpu.params<word = 32, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_const} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK:   gpu.func @cheddar_gpu_add_const_w32_deg65536
+  // CHECK:     memref.load %{{.*}}[%{{.*}}] : memref<?xi32>
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_sub_const_w32_deg65536
+  // CHECK:     memref.load %{{.*}}[%{{.*}}] : memref<?xi32>
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_sub_opposite_const_w32_deg65536
+  // CHECK:     memref.load %{{.*}}[%{{.*}}] : memref<?xi32>
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_const_ops
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_add_const_w32_deg65536
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_sub_const_w32_deg65536
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_sub_opposite_const_w32_deg65536
+  func.func @test_const_ops(
+      %out: memref<3x65536xi32>, %in: memref<3x65536xi32>, %cst: memref<3xi32>) {
+    cheddar_gpu.add_const %out, %in, %cst <{
+      in_form = #eval,
+      out_form = #eval
+    }> : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
+    cheddar_gpu.sub_const %out, %in, %cst <{
+      in_form = #eval,
+      out_form = #eval
+    }> : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
+    cheddar_gpu.sub_opposite_const %out, %in, %cst <{
+      in_form = #eval,
+      out_form = #eval
+    }> : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
     return
   }
 }
