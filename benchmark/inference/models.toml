@@ -1,0 +1,119 @@
+# Registry of pre-trained models, datasets, and compilation pipelines for the
+# HEIR inference benchmark.
+#
+# Pinning and safety rules:
+# - Revisions must be full 40-character lowercase hex commit hashes (never
+#   branch names, tags, or short hashes) so downloads are immutable.
+# - Entries must list their exact repo-relative POSIX file paths explicitly,
+#   with each path segment matching ^[A-Za-z0-9][A-Za-z0-9._-]*$ and no
+#   case-insensitive duplicates.
+# - Model files allow only `.safetensors`, `.json`, and `.txt` extensions
+#   (case-sensitive) and must include at least one `.safetensors` file.
+# - Dataset files allow only the `.parquet` extension (case-sensitive).
+# - `license` records what the HuggingFace Hub page states.
+
+[pipelines.ckks_lattigo]
+description = "CKKS scheme lowered to the Lattigo backend, compile only"
+run = "none"
+
+[[pipelines.ckks_lattigo.steps]]
+tool = "heir-opt"
+flags = [
+  "--secretize",
+  "--annotate-module=backend=lattigo scheme=ckks",
+  "--torch-linalg-to-ckks=min-slot-count=1024",
+  "--scheme-to-lattigo",
+]
+
+[datasets.mnist_test]
+source = "huggingface"
+repo = "ylecun/mnist"
+revision = "77f3279092a1c1579b2250db8eafed0ad422088c"
+config = "mnist"
+split = "test"
+files = ["mnist/test-00000-of-00001.parquet"]
+input_column = "image"
+label_column = "label"
+license = "mit"
+
+[datasets.cifar10_test]
+source = "huggingface"
+repo = "uoft-cs/cifar10"
+revision = "0b2714987fa478483af9968de7c934580d0bb9a2"
+config = "plain_text"
+split = "test"
+files = ["plain_text/test-00000-of-00001.parquet"]
+input_column = "img"
+label_column = "label"
+license = "unknown"
+
+[datasets.fashion_mnist_test]
+source = "huggingface"
+repo = "zalando-datasets/fashion_mnist"
+revision = "531be5e2ccc9dba0c201ad3ae567a4f3d16ecdd2"
+config = "fashion_mnist"
+split = "test"
+files = ["fashion_mnist/test-00000-of-00001.parquet"]
+input_column = "image"
+label_column = "label"
+license = "mit"
+
+[models.mlp_mnist]
+source = "huggingface"
+repo = "dacorvo/mnist-mlp"
+revision = "7ed1e96d182395fd7380ea8495b9eb2364ce9dc1"
+files = ["config.json", "model.safetensors"]
+input_type = "image_tensors"
+license = "apache-2.0"
+dataset = "mnist_test"
+pipelines = ["ckks_lattigo"]
+
+[models.vit_tiny_mnist]
+source = "huggingface"
+repo = "abidlabs/mnist-vit-tiny-1min"
+revision = "9f462612c6a055b4a806f861420898537b2d43ce"
+files = ["config.json", "model.safetensors", "preprocessor_config.json"]
+input_type = "image_tensors"
+license = "apache-2.0"
+dataset = "mnist_test"
+pipelines = ["ckks_lattigo"]
+
+[models.resnet18_cifar10]
+source = "huggingface"
+repo = "Tobik811/resnet18-cifar10"
+revision = "4970cc6ce4f2d007be83050d6bca6c2abdb2cc7d"
+files = ["config.json", "model.safetensors", "preprocessor_config.json"]
+input_type = "image_tensors"
+license = "unknown"
+dataset = "cifar10_test"
+pipelines = ["ckks_lattigo"]
+
+[models.mobilenetv2_fashion_mnist]
+source = "huggingface"
+repo = "mmabas77/fashion-mnist-mobilenetv2"
+revision = "8b88d7aefc900936fb888533fd55d33d342f5fc9"
+files = ["config.json", "model.safetensors"]
+input_type = "image_tensors"
+license = "other"
+dataset = "fashion_mnist_test"
+pipelines = ["ckks_lattigo"]
+
+[models.convnext_tiny_cifar10]
+source = "huggingface"
+repo = "BeckerAnas/convnext-tiny-224-finetuned-cifar10"
+revision = "f6751cfcb045dc263ab8edec65cd3b2e75e91ad0"
+files = ["config.json", "model.safetensors", "preprocessor_config.json"]
+input_type = "image_tensors"
+license = "apache-2.0"
+dataset = "cifar10_test"
+pipelines = ["ckks_lattigo"]
+
+[models.swin_tiny_cifar10]
+source = "huggingface"
+repo = "jcollado/swin-tiny-patch4-window7-224-finetuned-cifar10"
+revision = "7ca1d03622f3745699d14d5c29f5001778502627"
+files = ["config.json", "model.safetensors", "preprocessor_config.json"]
+input_type = "image_tensors"
+license = "apache-2.0"
+dataset = "cifar10_test"
+pipelines = ["ckks_lattigo"]
