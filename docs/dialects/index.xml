@@ -5525,9 +5525,9 @@ first half by &lt;code>psi^(N/2)&lt;/code> and second half by &lt;code>-psi^(N/2
 &lt;/tbody>
 &lt;/table>
 &lt;h3 id="cheddar_gpuneg-heircheddar_gpunegop">&lt;code>cheddar_gpu.neg&lt;/code> (heir::cheddar_gpu::NegOp)&lt;/h3>
-&lt;p>&lt;em>Pointwise modular negation of a polynomial buffer&lt;/em>&lt;/p>
+&lt;p>&lt;em>Pointwise modular negation of an RNS polynomial&lt;/em>&lt;/p>
 &lt;p>Syntax:&lt;/p>
-&lt;pre tabindex="0">&lt;code>operation ::= `cheddar_gpu.neg` $out `,` $in prop-dict attr-dict `:` type($out)
+&lt;pre tabindex="0">&lt;code>operation ::= `cheddar_gpu.neg` $out `,` $in prop-dict attr-dict `:` type($out) (`-&amp;gt;` type($result)^)?
 &lt;/code>&lt;/pre>&lt;p>Mirrors Cheddar&amp;rsquo;s &lt;code>kernel::Neg&lt;/code> and &lt;code>ElementWiseHandler::Neg&lt;/code> in &lt;code>ElementWise.cu&lt;/code>.
 Computes &lt;code>out = -in mod Q&lt;/code> limb-wise, where the limbs of &lt;code>Q&lt;/code> are defined
 in &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
@@ -5537,6 +5537,7 @@ in &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
 &lt;li>Preserves representation form (&lt;code>in_form == out_form&lt;/code>).&lt;/li>
 &lt;/ul>
 &lt;p>Traits: &lt;code>CheddarGPU_NumAuxWithinOut&lt;/code>, &lt;code>LimbRangesWithin&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-28">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -5557,11 +5558,26 @@ in &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
+&lt;td>statically shaped 2D polynomial memref or tensor&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
+&lt;td>statically shaped 2D polynomial memref or tensor&lt;/td>
+&lt;/tr>
+&lt;/tbody>
+&lt;/table>
+&lt;h4 id="results-2">Results:&lt;/h4>
+&lt;table>
+&lt;thead>
+&lt;tr>
+&lt;th style="text-align:center">Result&lt;/th>
+&lt;th>Description&lt;/th>
+&lt;/tr>
+&lt;/thead>
+&lt;tbody>
+&lt;tr>
+&lt;td style="text-align:center">&lt;code>result&lt;/code>&lt;/td>
+&lt;td>variadic of statically shaped 2D tensor&lt;L x N x iW> polynomial (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -5725,7 +5741,7 @@ and 0 outside [pad_start, pad_end).
 &lt;h3 id="cheddar_gpupermute-heircheddar_gpupermuteop">&lt;code>cheddar_gpu.permute&lt;/code> (heir::cheddar_gpu::PermuteOp)&lt;/h3>
 &lt;p>&lt;em>Galois automorphism permutation in eval form&lt;/em>&lt;/p>
 &lt;p>Syntax:&lt;/p>
-&lt;pre tabindex="0">&lt;code>operation ::= `cheddar_gpu.permute` $out `,` $in prop-dict attr-dict `:` type($out)
+&lt;pre tabindex="0">&lt;code>operation ::= `cheddar_gpu.permute` $out `,` $in prop-dict attr-dict `:` type($out) (`-&amp;gt;` type($result)^)?
 &lt;/code>&lt;/pre>&lt;p>Mirrors Cheddar&amp;rsquo;s &lt;code>kernel::Permute&lt;/code> and &lt;code>ElementWiseHandler::Permute&lt;/code> in &lt;code>ElementWise.cu&lt;/code>
 to compute a Galois automorphism on a polynomial.&lt;/p>
 &lt;p>Computes:&lt;/p>
@@ -5739,6 +5755,7 @@ to compute a Galois automorphism on a polynomial.&lt;/p>
 &lt;li>in-place permutation is not supported.&lt;/li>
 &lt;/ul>
 &lt;p>Traits: &lt;code>CheddarGPU_NumAuxWithinOut&lt;/code>, &lt;code>LimbRangesWithin&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-32">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -5759,11 +5776,26 @@ to compute a Galois automorphism on a polynomial.&lt;/p>
 &lt;tbody>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>out&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
+&lt;td>statically shaped 2D polynomial memref or tensor&lt;/td>
 &lt;/tr>
 &lt;tr>
 &lt;td style="text-align:center">&lt;code>in&lt;/code>&lt;/td>
-&lt;td>statically shaped 2D memref&lt;L x N x iW> polynomial buffer (W = 32 or 64)&lt;/td>
+&lt;td>statically shaped 2D polynomial memref or tensor&lt;/td>
+&lt;/tr>
+&lt;/tbody>
+&lt;/table>
+&lt;h4 id="results-3">Results:&lt;/h4>
+&lt;table>
+&lt;thead>
+&lt;tr>
+&lt;th style="text-align:center">Result&lt;/th>
+&lt;th>Description&lt;/th>
+&lt;/tr>
+&lt;/thead>
+&lt;tbody>
+&lt;tr>
+&lt;td style="text-align:center">&lt;code>result&lt;/code>&lt;/td>
+&lt;td>variadic of statically shaped 2D tensor&lt;L x N x iW> polynomial (W = 32 or 64)&lt;/td>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
@@ -6124,7 +6156,7 @@ in &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
 &lt;/tr>
 &lt;/tbody>
 &lt;/table>
-&lt;h4 id="results-2">Results:&lt;/h4>
+&lt;h4 id="results-4">Results:&lt;/h4>
 &lt;table>
 &lt;thead>
 &lt;tr>
