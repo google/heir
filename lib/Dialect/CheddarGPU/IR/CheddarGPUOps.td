@@ -4,6 +4,7 @@
 include "lib/Dialect/CheddarGPU/IR/CheddarGPUDialect.td"
 include "lib/Dialect/CheddarGPU/IR/CheddarGPUAttributes.td"
 include "lib/Dialect/CheddarGPU/IR/CheddarGPUConstraints.td"
+include "lib/Utils/Bufferization/DpsOpUtils.td"
 
 include "mlir/IR/AttrTypeBase.td"
 include "mlir/IR/CommonAttrConstraints.td"
@@ -141,9 +142,8 @@ class CheddarGPU_BinaryOpBase<string mnemonic, list<Trait> traits = [],
     : CheddarGPU_Op<mnemonic, !listconcat([
         AllTypesMatch<["out", "lhs", "rhs"]>,
         CheddarGPU_NumAuxWithinOut,
-        DestinationStyleOpInterface,
-        DeclareOpInterfaceMethods<MemoryEffectsOpInterface>
-      ], traits)> {
+        NoMixedTensorMemRef
+      ], DpsOpTraits, traits)> {
   let arguments = !con(
     (ins
       Arg<CheddarGPU_PolyLike, "destination buffer or tensor init">:$out,
@@ -169,14 +169,7 @@ class CheddarGPU_BinaryOpBase<string mnemonic, list<Trait> traits = [],
     static constexpr bool readsDpsInit() { return false; }
   }];
 
-  let extraClassDefinition = [{
-    void $cppClass::getEffects(::llvm::SmallVectorImpl<
-        ::mlir::SideEffects::EffectInstance<::mlir::MemoryEffects::Effect>>
-            &effects) {
-      ::mlir::heir::cheddar_gpu::getDpsMemoryEffects(
-          getOperation(), readsDpsInit(), effects);
-    }
-  }];
+  let extraClassDefinition = DpsGetEffectsDef;
 }
 
 // Unary element-wise operations on single polynomial buffers (neg).

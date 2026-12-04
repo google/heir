@@ -26,7 +26,7 @@ cc_library(
     deps = [
         "@heir//lib/Dialect/Cheddar/IR:Dialect",
         "@heir//lib/Dialect/Cheddar/IR:ops_inc_gen",
-        "@llvm-project//mlir:BufferizationDialect",
+        "@heir//lib/Utils/Bufferization:DpsBufferizableOpInterfaceImpl",
         "@llvm-project//mlir:BufferizationInterfaces",
         "@llvm-project//mlir:DestinationStyleOpInterface",
         "@llvm-project//mlir:IR",

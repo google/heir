@@ -11,11 +11,8 @@ cc_library(
     hdrs = ["BufferizableOpInterfaceImpl.h"],
     deps = [
         "@heir//lib/Dialect/CheddarGPU/IR:Dialect",
-        "@llvm-project//llvm:Support",
-        "@llvm-project//mlir:BufferizationDialect",
-        "@llvm-project//mlir:BufferizationInterfaces",
-        "@llvm-project//mlir:DestinationStyleOpInterface",
+        "@heir//lib/Dialect/CheddarGPU/IR:ops_inc_gen",
+        "@heir//lib/Utils/Bufferization:DpsBufferizableOpInterfaceImpl",
         "@llvm-project//mlir:IR",
-        "@llvm-project//mlir:Support",
     ],
 )

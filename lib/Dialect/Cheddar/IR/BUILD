@@ -29,6 +29,7 @@ cc_library(
         ":ops_inc_gen",
         ":types_inc_gen",
         "@heir//lib/Dialect:HEIRInterfaces",
+        "@heir//lib/Utils/Bufferization:DpsOpUtils",
         "@llvm-project//llvm:Support",
         "@llvm-project//mlir:DestinationStyleOpInterface",
         "@llvm-project//mlir:IR",
@@ -72,6 +73,7 @@ cc_library(
         "@heir//lib/Dialect:HEIRInterfaces",
         "@heir//lib/Utils",
         "@heir//lib/Utils:RotationUtils",
+        "@heir//lib/Utils/Bufferization:DpsOpUtils",
         "@llvm-project//mlir:DestinationStyleOpInterface",
         "@llvm-project//mlir:IR",
         "@llvm-project//mlir:InferTypeOpInterface",
@@ -91,6 +93,7 @@ td_library(
     includes = ["../../../.."],
     deps = [
         "@heir//lib/Dialect:td_files",
+        "@heir//lib/Utils/Bufferization:dps_op_utils_td_files",
         "@llvm-project//mlir:BuiltinDialectTdFiles",
         "@llvm-project//mlir:DestinationStyleOpInterfaceTdFiles",
         "@llvm-project//mlir:InferTypeOpInterfaceTdFiles",
