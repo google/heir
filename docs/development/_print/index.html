@@ -73,8 +73,7 @@ spelling mistakes, is in <code>pyproject.toml</code>.</p><p>All hooks are define
 first run</p><div class=highlight><pre tabindex=0 style=background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-bash data-lang=bash><span style=display:flex><span>pip install -r requirements.txt
 </span></span></code></pre></div><p>You will also need to install ruby and go (e.g., <code>apt-get install ruby golang</code>)
 which are used by some of the pre-commits. Note that the pre-commit environment
-expects Python 3.11
-(<a href=https://askubuntu.com/a/1512163>Installing python3.11 on ubuntu</a>).</p><p>Then install the hooks to run automatically on <code>git commit</code>:</p><div class=highlight><pre tabindex=0 style=background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-bash data-lang=bash><span style=display:flex><span>pre-commit install
+expects Python 3.12 (the default <code>python3</code> on Ubuntu 24.04).</p><p>Then install the hooks to run automatically on <code>git commit</code>:</p><div class=highlight><pre tabindex=0 style=background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-bash data-lang=bash><span style=display:flex><span>pre-commit install
 </span></span></code></pre></div><p>To run them manually, run</p><div class=highlight><pre tabindex=0 style=background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-bash data-lang=bash><span style=display:flex><span>pre-commit run --all-files
 </span></span></code></pre></div><h2 id=tips-for-building-dependencies--useful-external-libraries>Tips for building dependencies / useful external libraries</h2><p>Sometimes it is useful to point HEIR to external dependencies built according to
 the project&rsquo;s usual build system, instead of HEIR&rsquo;s bazel overlay. For example,

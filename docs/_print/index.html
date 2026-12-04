@@ -121,47 +121,53 @@ Select a platform from the
 </span></span><span style=display:flex><span>./heir-opt --help
 </span></span></code></pre></div><p>Then you can run the examples below. In the rest of this document, you can
 replace <code>bazel run //tools:heir-opt --</code> with <code>./heir-opt</code>. HEIR also publishes
-<code>heir-translate</code> and <code>heir-lsp</code> in the same way.</p><h3 id=via-pip>Via pip</h3><p>We publish a python package <a href=https://pypi.org/project/heir-py/>heir_py</a> that
-includes the <code>heir-opt</code> and <code>heir-translate</code> binaries and, optionally, front-
-and backends.</p><pre tabindex=0><code>python -m venv venv
+<code>heir-translate</code> and <code>heir-lsp</code> in the same way.</p><h3 id=via-pip>Via pip</h3><p>We publish a python package <a href=https://pypi.org/project/heir-py/>heir_py</a>
+(requires Python 3.12+) that includes HEIR&rsquo;s Python bindings as well as the
+<code>heir-opt</code> and <code>heir-translate</code> command line tools.</p><pre tabindex=0><code>python -m venv venv
 source venv/bin/activate
 
-pip install &#34;heir_py[python,openfhe]&#34;
+pip install heir_py
 
 heir-opt --help
 heir-translate --help
-</code></pre><p>While this gives access to the underlying binaries, if you install a supported
-backend (e.g., <a href=https://openfhe.org/>OpenFHE</a>) on your system, you can also run
-an example through the Python package:</p><div class=highlight><pre tabindex=0 style=background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-python data-lang=python><span style=display:flex><span><span style=color:#204a87;font-weight:700>from</span> <span style=color:#000>heir</span> <span style=color:#204a87;font-weight:700>import</span> <span style=color:#204a87>compile</span>
-</span></span><span style=display:flex><span><span style=color:#204a87;font-weight:700>from</span> <span style=color:#000>heir.mlir</span> <span style=color:#204a87;font-weight:700>import</span> <span style=color:#000>I64</span><span style=color:#000;font-weight:700>,</span> <span style=color:#000>Secret</span>
+</code></pre><p>The <code>heir</code> Python package exposes HEIR&rsquo;s dialects, passes, pipelines, and code
+emitters in-process, via the
+<a href=https://mlir.llvm.org/docs/Bindings/Python/>MLIR Python bindings</a> plus a few
+conveniences. For example, the following compiles a dot product to C++ code
+against the <a href=https://openfhe.org/>OpenFHE</a> API:</p><div class=highlight><pre tabindex=0 style=background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-python data-lang=python><span style=display:flex><span><span style=color:#204a87;font-weight:700>import</span> <span style=color:#000>heir</span>
 </span></span><span style=display:flex><span>
-</span></span><span style=display:flex><span><span style=color:#5c35cc;font-weight:700>@compile</span><span style=color:#000;font-weight:700>()</span>  <span style=color:#8f5902;font-style:italic># defaults to scheme=&#34;bgv&#34;, OpenFHE backend, and debug=False</span>
-</span></span><span style=display:flex><span><span style=color:#204a87;font-weight:700>def</span> <span style=color:#000>func</span><span style=color:#000;font-weight:700>(</span><span style=color:#000>x</span><span style=color:#000;font-weight:700>:</span> <span style=color:#000>Secret</span><span style=color:#000;font-weight:700>[</span><span style=color:#000>I64</span><span style=color:#000;font-weight:700>],</span> <span style=color:#000>y</span><span style=color:#000;font-weight:700>:</span> <span style=color:#000>Secret</span><span style=color:#000;font-weight:700>[</span><span style=color:#000>I64</span><span style=color:#000;font-weight:700>]):</span>
-</span></span><span style=display:flex><span>    <span style=color:#204a87>sum</span> <span style=color:#ce5c00;font-weight:700>=</span> <span style=color:#000>x</span> <span style=color:#ce5c00;font-weight:700>+</span> <span style=color:#000>y</span>
-</span></span><span style=display:flex><span>    <span style=color:#000>diff</span> <span style=color:#ce5c00;font-weight:700>=</span> <span style=color:#000>x</span> <span style=color:#ce5c00;font-weight:700>-</span> <span style=color:#000>y</span>
-</span></span><span style=display:flex><span>    <span style=color:#000>mul</span> <span style=color:#ce5c00;font-weight:700>=</span> <span style=color:#000>x</span> <span style=color:#ce5c00;font-weight:700>*</span> <span style=color:#000>y</span>
-</span></span><span style=display:flex><span>    <span style=color:#000>expression</span> <span style=color:#ce5c00;font-weight:700>=</span> <span style=color:#204a87>sum</span> <span style=color:#ce5c00;font-weight:700>*</span> <span style=color:#000>diff</span> <span style=color:#ce5c00;font-weight:700>+</span> <span style=color:#000>mul</span>
-</span></span><span style=display:flex><span>    <span style=color:#000>deadcode</span> <span style=color:#ce5c00;font-weight:700>=</span> <span style=color:#000>expression</span> <span style=color:#ce5c00;font-weight:700>*</span> <span style=color:#000>mul</span>
-</span></span><span style=display:flex><span>    <span style=color:#204a87;font-weight:700>return</span> <span style=color:#000>expression</span>
+</span></span><span style=display:flex><span><span style=color:#204a87;font-weight:700>with</span> <span style=color:#000>heir</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>context</span><span style=color:#000;font-weight:700>():</span>
+</span></span><span style=display:flex><span>  <span style=color:#000>module</span> <span style=color:#ce5c00;font-weight:700>=</span> <span style=color:#000>heir</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>parse</span><span style=color:#000;font-weight:700>(</span><span style=color:#4e9a06>&#34;&#34;&#34;
+</span></span></span><span style=display:flex><span><span style=color:#4e9a06>    func.func @dot_product(</span><span style=color:#4e9a06>%a</span><span style=color:#4e9a06>rg0: tensor&lt;8xi16&gt; </span><span style=color:#4e9a06>{secret.secret}</span><span style=color:#4e9a06>,
+</span></span></span><span style=display:flex><span><span style=color:#4e9a06>                           </span><span style=color:#4e9a06>%a</span><span style=color:#4e9a06>rg1: tensor&lt;8xi16&gt; </span><span style=color:#4e9a06>{secret.secret}</span><span style=color:#4e9a06>) -&gt; i16 {
+</span></span></span><span style=display:flex><span><span style=color:#4e9a06>      </span><span style=color:#4e9a06>%c</span><span style=color:#4e9a06>st = arith.constant dense&lt;0&gt; : tensor&lt;i16&gt;
+</span></span></span><span style=display:flex><span><span style=color:#4e9a06>      %0 = linalg.dot ins(</span><span style=color:#4e9a06>%a</span><span style=color:#4e9a06>rg0, </span><span style=color:#4e9a06>%a</span><span style=color:#4e9a06>rg1 : tensor&lt;8xi16&gt;, tensor&lt;8xi16&gt;)
+</span></span></span><span style=display:flex><span><span style=color:#4e9a06>                      outs(</span><span style=color:#4e9a06>%c</span><span style=color:#4e9a06>st : tensor&lt;i16&gt;) -&gt; tensor&lt;i16&gt;
+</span></span></span><span style=display:flex><span><span style=color:#4e9a06>      %1 = tensor.extract %0[] : tensor&lt;i16&gt;
+</span></span></span><span style=display:flex><span><span style=color:#4e9a06>      return %1 : i16
+</span></span></span><span style=display:flex><span><span style=color:#4e9a06>    }
+</span></span></span><span style=display:flex><span><span style=color:#4e9a06>  &#34;&#34;&#34;</span><span style=color:#000;font-weight:700>)</span>
 </span></span><span style=display:flex><span>
-</span></span><span style=display:flex><span><span style=color:#000>func</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>setup</span><span style=color:#000;font-weight:700>()</span>
-</span></span><span style=display:flex><span><span style=color:#000>enc_x</span> <span style=color:#ce5c00;font-weight:700>=</span> <span style=color:#000>func</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>encrypt_x</span><span style=color:#000;font-weight:700>(</span><span style=color:#0000cf;font-weight:700>7</span><span style=color:#000;font-weight:700>)</span>
-</span></span><span style=display:flex><span><span style=color:#000>enc_y</span> <span style=color:#ce5c00;font-weight:700>=</span> <span style=color:#000>func</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>encrypt_y</span><span style=color:#000;font-weight:700>(</span><span style=color:#0000cf;font-weight:700>8</span><span style=color:#000;font-weight:700>)</span>
-</span></span><span style=display:flex><span><span style=color:#000>result_enc</span> <span style=color:#ce5c00;font-weight:700>=</span> <span style=color:#000>func</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>eval</span><span style=color:#000;font-weight:700>(</span><span style=color:#000>enc_x</span><span style=color:#000;font-weight:700>,</span> <span style=color:#000>enc_y</span><span style=color:#000;font-weight:700>)</span>
-</span></span><span style=display:flex><span><span style=color:#000>result</span> <span style=color:#ce5c00;font-weight:700>=</span> <span style=color:#000>func</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>decrypt_result</span><span style=color:#000;font-weight:700>(</span><span style=color:#000>result_enc</span><span style=color:#000;font-weight:700>)</span>
+</span></span><span style=display:flex><span>  <span style=color:#8f5902;font-style:italic># Equivalent to heir-opt --annotate-module=&#34;backend=openfhe scheme=bgv&#34;</span>
+</span></span><span style=display:flex><span>  <span style=color:#8f5902;font-style:italic>#   --mlir-to-bgv=min-slot-count=8192 --scheme-to-openfhe</span>
+</span></span><span style=display:flex><span>  <span style=color:#000>heir</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>run</span><span style=color:#000;font-weight:700>(</span>
+</span></span><span style=display:flex><span>      <span style=color:#000>module</span><span style=color:#000;font-weight:700>,</span>
+</span></span><span style=display:flex><span>      <span style=color:#000>heir</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>Pass</span><span style=color:#000;font-weight:700>(</span><span style=color:#4e9a06>&#34;annotate-module&#34;</span><span style=color:#000;font-weight:700>,</span> <span style=color:#000>backend</span><span style=color:#ce5c00;font-weight:700>=</span><span style=color:#4e9a06>&#34;openfhe&#34;</span><span style=color:#000;font-weight:700>,</span> <span style=color:#000>scheme</span><span style=color:#ce5c00;font-weight:700>=</span><span style=color:#4e9a06>&#34;bgv&#34;</span><span style=color:#000;font-weight:700>),</span>
+</span></span><span style=display:flex><span>      <span style=color:#000>heir</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>Pass</span><span style=color:#000;font-weight:700>(</span><span style=color:#4e9a06>&#34;mlir-to-bgv&#34;</span><span style=color:#000;font-weight:700>,</span> <span style=color:#000>min_slot_count</span><span style=color:#ce5c00;font-weight:700>=</span><span style=color:#0000cf;font-weight:700>8192</span><span style=color:#000;font-weight:700>),</span>
+</span></span><span style=display:flex><span>      <span style=color:#4e9a06>&#34;scheme-to-openfhe&#34;</span><span style=color:#000;font-weight:700>,</span>
+</span></span><span style=display:flex><span>  <span style=color:#000;font-weight:700>)</span>
 </span></span><span style=display:flex><span>
-</span></span><span style=display:flex><span><span style=color:#204a87>print</span><span style=color:#000;font-weight:700>(</span>
-</span></span><span style=display:flex><span>  <span style=color:#4e9a06>f</span><span style=color:#4e9a06>&#34;Expected result for `func`: </span><span style=color:#4e9a06>{</span><span style=color:#000>func</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>original</span><span style=color:#000;font-weight:700>(</span><span style=color:#0000cf;font-weight:700>7</span><span style=color:#000;font-weight:700>,</span><span style=color:#0000cf;font-weight:700>8</span><span style=color:#000;font-weight:700>)</span><span style=color:#4e9a06>}</span><span style=color:#4e9a06>, FHE result:&#34;</span>
-</span></span><span style=display:flex><span>  <span style=color:#4e9a06>f</span><span style=color:#4e9a06>&#34; </span><span style=color:#4e9a06>{</span><span style=color:#000>result</span><span style=color:#4e9a06>}</span><span style=color:#4e9a06>&#34;</span>
-</span></span><span style=display:flex><span><span style=color:#000;font-weight:700>)</span>
-</span></span></code></pre></div><p>This will compile the function above using the BGV scheme to machine code via
-the <a href=https://openfhe-development.readthedocs.io/en/latest/>OpenFHE</a> backend.
-Then calling the function will encrypt the inputs, run the function, and return
-the decrypted result. The function call <code>foo(7, 8)</code> runs the entire
-encrypt-run-decrypt flow for ease of testing.</p><p><strong>Note:</strong> we require the user install OpenFHE directly, because the Python
-frontend invokes a C++ compiler on the HEIR-generated code, and links against
-OpenFHE. The OpenFHE installation is specific to each system (e.g., for
-OpenFHE-specific configurations like OpenMP).</p><p><strong>Note:</strong> Support for backends besides OpenFHE is in progress.</p><h3 id=building-from-source>Building From Source</h3><h4 id=prerequisites>Prerequisites</h4><ul><li><a href=https://git-scm.com/>Git</a></li><li>Bazel via <a href=https://github.com/bazelbuild/bazelisk>bazelisk</a>. The precise
+</span></span><span style=display:flex><span>  <span style=color:#8f5902;font-style:italic># Equivalent to heir-translate --emit-openfhe-pke-header / --emit-openfhe-pke</span>
+</span></span><span style=display:flex><span>  <span style=color:#000>header</span> <span style=color:#ce5c00;font-weight:700>=</span> <span style=color:#000>heir</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>translate</span><span style=color:#000;font-weight:700>(</span><span style=color:#000>module</span><span style=color:#000;font-weight:700>,</span> <span style=color:#4e9a06>&#34;emit-openfhe-pke-header&#34;</span><span style=color:#000;font-weight:700>)</span>
+</span></span><span style=display:flex><span>  <span style=color:#000>source</span> <span style=color:#ce5c00;font-weight:700>=</span> <span style=color:#000>heir</span><span style=color:#ce5c00;font-weight:700>.</span><span style=color:#000>translate</span><span style=color:#000;font-weight:700>(</span>
+</span></span><span style=display:flex><span>      <span style=color:#000>module</span><span style=color:#000;font-weight:700>,</span> <span style=color:#4e9a06>&#34;emit-openfhe-pke&#34;</span><span style=color:#000;font-weight:700>,</span> <span style=color:#000>openfhe_include_type</span><span style=color:#ce5c00;font-weight:700>=</span><span style=color:#4e9a06>&#34;install-relative&#34;</span>
+</span></span><span style=display:flex><span>  <span style=color:#000;font-weight:700>)</span>
+</span></span></code></pre></div><p>The generated code can then be compiled against an OpenFHE installation with the
+build system of your choice. You can also construct IR directly from Python
+using the generated op builders in <code>heir.dialects</code> (e.g. <code>heir.dialects.secret</code>,
+<code>heir.dialects.arith</code>). See the
+<a href=https://github.com/google/heir/tree/main/python>package README</a> for more.</p><p><strong>Note:</strong> The pip package does not include the Yosys-based boolean pipeline
+(<code>--mlir-to-cggi</code> and <code>--yosys-optimizer</code>). To use it, build HEIR from source.</p><h3 id=building-from-source>Building From Source</h3><h4 id=prerequisites>Prerequisites</h4><ul><li><a href=https://git-scm.com/>Git</a></li><li>Bazel via <a href=https://github.com/bazelbuild/bazelisk>bazelisk</a>. The precise
 Bazel version used is in <code>.bazelversion</code> in the repository root.</li></ul><p>Bazel manages all the other dependencies needed (such as the C++ compiler, Go
 compiler, Rust compiler, Python interpreter, and all dependent packages).</p><details><summary>Detailed Instructions</summary>
 You can download the latest Bazelisk release, e.g., for linux-amd64 (see the
@@ -405,10 +411,7 @@ above, with the following contents:</p><div class=highlight><pre tabindex=0 styl
 </span></span><span style=display:flex><span>Expected: <span style=color:#0000cf;font-weight:700>240</span>
 </span></span><span style=display:flex><span>Actual: <span style=color:#0000cf;font-weight:700>240</span>
 </span></span></code></pre></div><p>If you fetched a pre-built binary instead of building from source, then you will
-have to use your build system of choice to compile the generated files. If you
-use <code>heir_py</code>&rsquo;s <code>heir.compile</code> decorator with <code>debug=True</code>, then the compilation
-commands will be printed to stdout so you can see how to compile the generated
-code manually.</p><h3 id=optional-run-a-custom-heir-opt-pipeline>Optional: Run a custom <code>heir-opt</code> pipeline</h3><p>HEIR comes with two central binaries, <code>heir-opt</code> for running optimization passes
+have to use your build system of choice to compile the generated files.</p><h3 id=optional-run-a-custom-heir-opt-pipeline>Optional: Run a custom <code>heir-opt</code> pipeline</h3><p>HEIR comes with two central binaries, <code>heir-opt</code> for running optimization passes
 and dialect conversions, and <code>heir-translate</code> for backend code generation. To
 see the list of available passes in each one, run the binary with <code>--help</code>:</p><div class=highlight><pre tabindex=0 style=background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-bash data-lang=bash><span style=display:flex><span>bazel run //tools:heir-opt -- --help
 </span></span><span style=display:flex><span>bazel run //tools:heir-translate -- --help
@@ -505,8 +508,7 @@ spelling mistakes, is in <code>pyproject.toml</code>.</p><p>All hooks are define
 first run</p><div class=highlight><pre tabindex=0 style=background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-bash data-lang=bash><span style=display:flex><span>pip install -r requirements.txt
 </span></span></code></pre></div><p>You will also need to install ruby and go (e.g., <code>apt-get install ruby golang</code>)
 which are used by some of the pre-commits. Note that the pre-commit environment
-expects Python 3.11
-(<a href=https://askubuntu.com/a/1512163>Installing python3.11 on ubuntu</a>).</p><p>Then install the hooks to run automatically on <code>git commit</code>:</p><div class=highlight><pre tabindex=0 style=background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-bash data-lang=bash><span style=display:flex><span>pre-commit install
+expects Python 3.12 (the default <code>python3</code> on Ubuntu 24.04).</p><p>Then install the hooks to run automatically on <code>git commit</code>:</p><div class=highlight><pre tabindex=0 style=background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-bash data-lang=bash><span style=display:flex><span>pre-commit install
 </span></span></code></pre></div><p>To run them manually, run</p><div class=highlight><pre tabindex=0 style=background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4><code class=language-bash data-lang=bash><span style=display:flex><span>pre-commit run --all-files
 </span></span></code></pre></div><h2 id=tips-for-building-dependencies--useful-external-libraries>Tips for building dependencies / useful external libraries</h2><p>Sometimes it is useful to point HEIR to external dependencies built according to
 the project&rsquo;s usual build system, instead of HEIR&rsquo;s bazel overlay. For example,
@@ -7936,8 +7938,8 @@ This may be overridden with the option -function=func_name to apply to a single 
 It supports all three variants of arith.select: scalar, shaped, and mixed types.
 In the latter case, it will broadcast/splat the scalar condition value to the required shape.&rdquo;</p><h3 id=-shape-inference><code>-shape-inference</code></h3><p><em>Infer shapes for shaped types</em></p><p>This pass infers the shapes of shaped types in a function,
 starting from function arguments annotated with a {shape.shape} attribute.
-Shape inference is only supported for operations that implement InferTypeOpInterface.</p><p>This is primarily intended to be used in conjunction with the Python frontend,
-which infers the rank, but not the length of each dimension, for tensor types.</p><h3 id=-softmax-canonicalizations><code>-softmax-canonicalizations</code></h3><p><em>Rewrites torch-mlir exported softmax to math_ext.softmax</em></p><p>Recognizes the op cluster generated by torch-mlir for aten.softmax
+Shape inference is only supported for operations that implement InferTypeOpInterface.</p><p>This is useful for programs produced by frontends that know the rank, but
+not the length of each dimension, of tensor types.</p><h3 id=-softmax-canonicalizations><code>-softmax-canonicalizations</code></h3><p><em>Rewrites torch-mlir exported softmax to math_ext.softmax</em></p><p>Recognizes the op cluster generated by torch-mlir for aten.softmax
 and rewrites the entire cluster to a single math_ext.softmax on the
 original input.</p><h3 id=-softmax-to-cgf-softmax><code>-softmax-to-cgf-softmax</code></h3><p><em>Lower math_ext.softmax to CGF-softmax approximation</em></p><p>Lowers <code>math_ext.softmax</code> to a sequence of operations implementing
 the second-order CGF-softmax approximation. This eliminates
