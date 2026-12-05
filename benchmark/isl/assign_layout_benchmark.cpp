@@ -44,7 +44,6 @@ static void BM_implementAssignLayout_helper(benchmark::State& state,
       DenseElementsAttr::get(inputType, ArrayRef<float>(values));
 
   auto layoutAttr = tensor_ext::LayoutAttr::get(&context, relation_str);
-  CodegenStrategy strategy = static_cast<CodegenStrategy>(state.range(0));
 
   for (auto _ : state) {
     Block* block = new Block();
@@ -56,7 +55,7 @@ static void BM_implementAssignLayout_helper(benchmark::State& state,
 
     auto result = implementAssignLayout(
         inputVal, layoutAttr, ciphertext_size, builder, [](Operation* op) {},
-        /*domainSchedule=*/{}, strategy);
+        /*domainSchedule=*/{}, CodegenStrategy::AUTO);
 
     benchmark::DoNotOptimize(result);
     delete block;
@@ -66,115 +65,62 @@ static void BM_implementAssignLayout_helper(benchmark::State& state,
 static void BM_implementAssignLayout_Relation1(benchmark::State& state) {
   BM_implementAssignLayout_helper(state, {2, 17, 21}, 8192, kRelation1);
 }
-BENCHMARK(BM_implementAssignLayout_Relation1)
-    ->Arg(static_cast<int64_t>(CodegenStrategy::AUTO))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::NEVER_FOLD))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::FOLD_WHEN_POSSIBLE))
-    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_implementAssignLayout_Relation1)->Unit(benchmark::kSecond);
 
 static void BM_implementAssignLayout_Relation2(benchmark::State& state) {
   BM_implementAssignLayout_helper(state, {16, 22, 2}, 4096, kRelation2);
 }
-BENCHMARK(BM_implementAssignLayout_Relation2)
-    ->Arg(static_cast<int64_t>(CodegenStrategy::AUTO))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::NEVER_FOLD))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::FOLD_WHEN_POSSIBLE))
-    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_implementAssignLayout_Relation2)->Unit(benchmark::kSecond);
 
 static void BM_implementAssignLayout_Relation3(benchmark::State& state) {
   BM_implementAssignLayout_helper(state, {48, 48, 9}, 4096, kRelation3);
 }
-BENCHMARK(BM_implementAssignLayout_Relation3)
-    ->Arg(static_cast<int64_t>(CodegenStrategy::AUTO))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::NEVER_FOLD))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::FOLD_WHEN_POSSIBLE))
-    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_implementAssignLayout_Relation3)->Unit(benchmark::kSecond);
 
 static void BM_implementAssignLayout_HotwordRelationA(benchmark::State& state) {
   BM_implementAssignLayout_helper(state, {16, 40, 3}, 4096, kLayout4Relation);
 }
-BENCHMARK(BM_implementAssignLayout_HotwordRelationA)
-    ->Arg(static_cast<int64_t>(CodegenStrategy::AUTO))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::NEVER_FOLD))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::FOLD_WHEN_POSSIBLE))
-    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_implementAssignLayout_HotwordRelationA)->Unit(benchmark::kSecond);
 
 static void BM_implementAssignLayout_HotwordRelationB(benchmark::State& state) {
   BM_implementAssignLayout_helper(state, {24, 16, 1}, 4096, kLayout8Relation);
 }
-BENCHMARK(BM_implementAssignLayout_HotwordRelationB)
-    ->Arg(static_cast<int64_t>(CodegenStrategy::AUTO))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::NEVER_FOLD))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::FOLD_WHEN_POSSIBLE))
-    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_implementAssignLayout_HotwordRelationB)->Unit(benchmark::kSecond);
 
 static void BM_implementAssignLayout_HotwordRelationC(benchmark::State& state) {
   BM_implementAssignLayout_helper(state, {1, 24, 49}, 4096, kLayout10Relation);
 }
-BENCHMARK(BM_implementAssignLayout_HotwordRelationC)
-    ->Arg(static_cast<int64_t>(CodegenStrategy::AUTO))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::NEVER_FOLD))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::FOLD_WHEN_POSSIBLE))
-    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_implementAssignLayout_HotwordRelationC)->Unit(benchmark::kSecond);
 
 static void BM_implementAssignLayout_HotwordRelationD(benchmark::State& state) {
   BM_implementAssignLayout_helper(state, {24, 16, 9}, 4096, kLayout13Relation);
 }
-BENCHMARK(BM_implementAssignLayout_HotwordRelationD)
-    ->Arg(static_cast<int64_t>(CodegenStrategy::AUTO))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::NEVER_FOLD))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::FOLD_WHEN_POSSIBLE))
-    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_implementAssignLayout_HotwordRelationD)->Unit(benchmark::kSecond);
 
 static void BM_implementAssignLayout_CriteoLayout4(benchmark::State& state) {
   BM_implementAssignLayout_helper(state, {512, 13}, 32768, kCriteoLayout4);
 }
-BENCHMARK(BM_implementAssignLayout_CriteoLayout4)
-    ->Arg(static_cast<int64_t>(CodegenStrategy::AUTO))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::NEVER_FOLD))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::FOLD_WHEN_POSSIBLE))
-    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_implementAssignLayout_CriteoLayout4)->Unit(benchmark::kSecond);
 
 static void BM_implementAssignLayout_CriteoLayout7(benchmark::State& state) {
   BM_implementAssignLayout_helper(state, {256, 512}, 32768, kCriteoLayout7);
 }
-BENCHMARK(BM_implementAssignLayout_CriteoLayout7)
-    ->Arg(static_cast<int64_t>(CodegenStrategy::AUTO))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::NEVER_FOLD))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::FOLD_WHEN_POSSIBLE))
-    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_implementAssignLayout_CriteoLayout7)->Unit(benchmark::kSecond);
 
 static void BM_implementAssignLayout_CriteoLayout24(benchmark::State& state) {
   BM_implementAssignLayout_helper(state, {512, 432}, 32768, kCriteoLayout24);
 }
-BENCHMARK(BM_implementAssignLayout_CriteoLayout24)
-    ->Arg(static_cast<int64_t>(CodegenStrategy::AUTO))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::NEVER_FOLD))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::FOLD_WHEN_POSSIBLE))
-    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_implementAssignLayout_CriteoLayout24)->Unit(benchmark::kSecond);
 
 static void BM_implementAssignLayout_LolaLayout2(benchmark::State& state) {
   BM_implementAssignLayout_helper(state, {1, 8, 14, 14}, 2048, kLolaLayout2);
 }
-BENCHMARK(BM_implementAssignLayout_LolaLayout2)
-    ->Arg(static_cast<int64_t>(CodegenStrategy::AUTO))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::NEVER_FOLD))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::FOLD_WHEN_POSSIBLE))
-    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_implementAssignLayout_LolaLayout2)->Unit(benchmark::kSecond);
 
-// LolaLayout12 has 7 existentials and a domain box volume of 156,800.
-// - NEVER_FOLD strategy hangs indefinitely during loop generation (ISL AST
-// build).
-// - AUTO and FOLD_WHEN_POSSIBLE strategies fold the relation, which takes
-//   ~46s in opt mode.
 static void BM_implementAssignLayout_LolaLayout12(benchmark::State& state) {
   BM_implementAssignLayout_helper(state, {100, 1568}, 2048, kLolaLayout12);
 }
-BENCHMARK(BM_implementAssignLayout_LolaLayout12)
-    ->Arg(static_cast<int64_t>(CodegenStrategy::AUTO))
-    // ->Arg(static_cast<int64_t>(CodegenStrategy::NEVER_FOLD))
-    ->Arg(static_cast<int64_t>(CodegenStrategy::FOLD_WHEN_POSSIBLE))
-    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_implementAssignLayout_LolaLayout12)->Unit(benchmark::kSecond);
 
 }  // namespace heir
 }  // namespace mlir
