@@ -27,6 +27,7 @@ cc_library(
         ":dialect_inc_gen",
         ":enums_inc_gen",
         ":ops_inc_gen",
+        "@heir//lib/Utils/Bufferization:DpsOpUtils",
         "@llvm-project//llvm:Support",
         "@llvm-project//mlir:DestinationStyleOpInterface",
         "@llvm-project//mlir:IR",
@@ -47,6 +48,7 @@ td_library(
     includes = ["../../../.."],
     deps = [
         "@heir//lib/Dialect:common_constraints_td_files",
+        "@heir//lib/Utils/Bufferization:dps_op_utils_td_files",
         "@llvm-project//mlir:BuiltinDialectTdFiles",
         "@llvm-project//mlir:DestinationStyleOpInterfaceTdFiles",
         "@llvm-project//mlir:OpBaseTdFiles",

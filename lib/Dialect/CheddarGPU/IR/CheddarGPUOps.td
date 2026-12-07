@@ -4,6 +4,7 @@
 include "lib/Dialect/CheddarGPU/IR/CheddarGPUDialect.td"
 include "lib/Dialect/CheddarGPU/IR/CheddarGPUAttributes.td"
 include "lib/Dialect/CheddarGPU/IR/CheddarGPUConstraints.td"
+include "lib/Utils/Bufferization/DpsOpUtils.td"
 
 include "mlir/IR/AttrTypeBase.td"
 include "mlir/IR/CommonAttrConstraints.td"
@@ -126,29 +127,6 @@ defvar CheddarGPU_UnaryBuilders = [
   }]>
 ];
 
-// Traits and class members shared by the destination-style ops, which follow
-// the convention described on CheddarGPU_BinaryOpBase.
-defvar CheddarGPU_DpsTraits = [
-  DestinationStyleOpInterface,
-  DeclareOpInterfaceMethods<MemoryEffectsOpInterface>
-];
-
-defvar CheddarGPU_DpsExtraClassDeclaration = [{
-    ::mlir::MutableOperandRange getDpsInitsMutable() {
-      return getOutMutable();
-    }
-    static constexpr bool readsDpsInit() { return false; }
-}];
-
-defvar CheddarGPU_DpsExtraClassDefinition = [{
-    void $cppClass::getEffects(::llvm::SmallVectorImpl<
-        ::mlir::SideEffects::EffectInstance<::mlir::MemoryEffects::Effect>>
-            &effects) {
-      ::mlir::heir::cheddar_gpu::getDpsMemoryEffects(
-          getOperation(), readsDpsInit(), effects);
-    }
-}];
-
 //===----------------------------------------------------------------------===//
 // Operation Families
 //===----------------------------------------------------------------------===//
@@ -166,7 +144,7 @@ class CheddarGPU_BinaryOpBase<string mnemonic, list<Trait> traits = [],
     : CheddarGPU_Op<mnemonic, !listconcat([
         AllTypesMatch<["out", "lhs", "rhs"]>,
         CheddarGPU_NumAuxWithinOut
-      ], CheddarGPU_DpsTraits, traits)> {
+      ], DpsOpTraits, traits)> {
   let arguments = !con(
     (ins
       Arg<CheddarGPU_PolyLike, "destination buffer or tensor init">:$out,
@@ -185,8 +163,16 @@ class CheddarGPU_BinaryOpBase<string mnemonic, list<Trait> traits = [],
     $out `,` $lhs `,` $rhs prop-dict attr-dict `:` type($out) (`->` type($result)^)?
   }];
 
-  let extraClassDeclaration = CheddarGPU_DpsExtraClassDeclaration;
-  let extraClassDefinition = CheddarGPU_DpsExtraClassDefinition;
+  let extraClassDeclaration = [{
+    ::mlir::MutableOperandRange getDpsInitsMutable() {
+      return getOutMutable();
+    }
+    static constexpr bool readsDpsInit() { return false; }
+    static constexpr bool isElementwiseInPlace() { return true; }
+    static constexpr bool shouldReconcileBufferLayouts() { return true; }
+  }];
+
+  let extraClassDefinition = DpsGetEffectsDef;
 }
 
 // Unary operations on single polynomial buffers or tensors (neg, permute).
@@ -194,9 +180,11 @@ class CheddarGPU_BinaryOpBase<string mnemonic, list<Trait> traits = [],
 //
 // These ops follow the same destination-style convention as the binary ops.
 // Limb ranges are only supported in buffer form.
+// `isElementwise` defaults conservatively to 0 (out-of-place, e.g. permute);
+// pointwise ops (e.g. neg) opt into `isElementwise = 1`.
 class CheddarGPU_UnaryOpBase<string mnemonic, dag extraAttrs = (ins),
                              list<OpBuilder> opBuilders = [], list<Trait> traits = [],
-                             bit hasForms = 1>
+                             bit hasForms = 1, bit isElementwise = 0>
     : CheddarGPU_Op<mnemonic, !listconcat([
         AllTypesMatch<["out", "in"]>,
         CheddarGPU_LimbRanges<[{ {
@@ -204,7 +192,7 @@ class CheddarGPU_UnaryOpBase<string mnemonic, dag extraAttrs = (ins),
           {"in_limb_range",  getInLimbRange(),  {getIn()}},
         } }]>,
         CheddarGPU_NumAuxWithinOut
-      ], CheddarGPU_DpsTraits, traits)> {
+      ], DpsOpTraits, traits)> {
   let arguments = !con(
     (ins
       Arg<CheddarGPU_PolyLike, "destination buffer or tensor init">:$out,
@@ -223,8 +211,18 @@ class CheddarGPU_UnaryOpBase<string mnemonic, dag extraAttrs = (ins),
     $out `,` $in prop-dict attr-dict `:` type($out) (`->` type($result)^)?
   }];
 
-  let extraClassDeclaration = CheddarGPU_DpsExtraClassDeclaration;
-  let extraClassDefinition = CheddarGPU_DpsExtraClassDefinition;
+  let extraClassDeclaration = !strconcat(
+    [{
+    ::mlir::MutableOperandRange getDpsInitsMutable() {
+      return getOutMutable();
+    }
+    static constexpr bool readsDpsInit() { return false; }
+    static constexpr bool shouldReconcileBufferLayouts() { return true; }
+    }],
+    !if(isElementwise,
+        "static constexpr bool isElementwiseInPlace() { return true; }\n",
+        ""));
+  let extraClassDefinition = DpsGetEffectsDef;
 }
 
 // Element-wise operations with per-limb constants (add_const, sub_const,
@@ -439,7 +437,8 @@ def CheddarGPU_SubOp : CheddarGPU_BinaryOpBase<"sub", [
 }
 
 def CheddarGPU_NegOp : CheddarGPU_UnaryOpBase<"neg", (ins), CheddarGPU_UnaryBuilders, [
-    CheddarGPU_FormsMatch<["in_form", "out_form"]>]> {
+    CheddarGPU_FormsMatch<["in_form", "out_form"]>], /*hasForms=*/1,
+    /*isElementwise=*/1> {
   let summary = "Pointwise modular negation of an RNS polynomial";
   let description = [{
     Mirrors Cheddar's `kernel::Neg` and `ElementWiseHandler::Neg` in `ElementWise.cu`.
