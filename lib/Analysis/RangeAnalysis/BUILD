@@ -11,9 +11,11 @@ cc_library(
     hdrs = ["RangeAnalysis.h"],
     deps = [
         "@heir//lib/Analysis:Utils",
+        "@heir//lib/Dialect/Kernel/IR:Dialect",
         "@heir//lib/Dialect/Mgmt/IR:Dialect",
         "@heir//lib/Utils",
         "@heir//lib/Utils:LogArithmetic",
+        "@heir//lib/Utils:MathUtils",
         "@llvm-project//llvm:Support",
         "@llvm-project//mlir:Analysis",
         "@llvm-project//mlir:ArithDialect",

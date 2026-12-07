@@ -1,6 +1,9 @@
 #include "lib/Utils/MathUtils.h"
 
+#include <algorithm>
+#include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -104,6 +107,52 @@ std::optional<APInt> findPrimitive2nthRoot(const APInt& q, uint64_t n) {
 
   APInt exponent = (q - 1).udiv(two_n_ap);
   return modularExponentiation(*g, exponent, q);
+}
+
+double chebyshevRangeBound(ArrayRef<double> coefficients) {
+  double bound = 0.0;
+  for (double c : coefficients) {
+    bound += std::fabs(c);
+  }
+  return bound;
+}
+
+double diagonalMatrixInfNorm(
+    ArrayRef<double> diagonals, int64_t numDiags, int64_t numSlots,
+    std::optional<ArrayRef<int64_t>> sourceRowIndices) {
+  if (numDiags <= 0 || numSlots <= 0) {
+    return 0.0;
+  }
+  assert(diagonals.size() ==
+         static_cast<size_t>(numDiags) * static_cast<size_t>(numSlots));
+
+  // sourceRowIndices does not typically have duplicates, but if it does then a
+  // duplicated row would contribute its multiplicity to the resulting norm.
+  // Compute that multiplicity to use it as a scaling factor below.
+  SmallVector<int64_t> rowMultiplicity(numDiags, 0);
+  if (sourceRowIndices.has_value()) {
+    for (int64_t row : *sourceRowIndices) {
+      if (row >= 0 && row < numDiags) {
+        rowMultiplicity[row]++;
+      }
+    }
+  } else {
+    rowMultiplicity.assign(numDiags, 1);
+  }
+
+  SmallVector<double> colSums(numSlots, 0.0);
+  for (int64_t row = 0; row < numDiags; ++row) {
+    if (rowMultiplicity[row] == 0) {
+      continue;
+    }
+    double mult = static_cast<double>(rowMultiplicity[row]);
+    int64_t rowOffset = row * numSlots;
+    for (int64_t col = 0; col < numSlots; ++col) {
+      colSums[col] += mult * std::fabs(diagonals[rowOffset + col]);
+    }
+  }
+
+  return *std::max_element(colSums.begin(), colSums.end());
 }
 
 }  // namespace heir
