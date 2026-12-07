@@ -2230,7 +2230,7 @@ not security-hardened.&lt;/p>
 &lt;p>Syntax:&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.add` operands prop-dict attr-dict `:` functional-type(operands, results)
 &lt;/code>&lt;/pre>&lt;p>Calls context-&amp;gt;Add(res, a, b).&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -2277,7 +2277,7 @@ not security-hardened.&lt;/p>
 &lt;p>&lt;em>Add a constant to a ciphertext&lt;/em>&lt;/p>
 &lt;p>Syntax:&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.add_const` operands prop-dict attr-dict `:` functional-type(operands, results)
-&lt;/code>&lt;/pre>&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;/code>&lt;/pre>&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-1">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -2324,7 +2324,7 @@ not security-hardened.&lt;/p>
 &lt;p>&lt;em>Add a plaintext to a ciphertext&lt;/em>&lt;/p>
 &lt;p>Syntax:&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.add_plain` operands prop-dict attr-dict `:` functional-type(operands, results)
-&lt;/code>&lt;/pre>&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;/code>&lt;/pre>&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-2">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -2376,7 +2376,7 @@ Refreshes the ciphertext noise budget.&lt;/p>
 &lt;p>Requires a &lt;code>!cheddar.boot_context&lt;/code> (not a plain &lt;code>!cheddar.context&lt;/code>): &lt;code>Boot&lt;/code>
 is a BootContext method, so this op statically guarantees the context it
 runs on is a BootContext and the emitter needs no downcast.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>, &lt;code>ResetsMulDepthOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>, &lt;code>ResetsMulDepthOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-3">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -2437,7 +2437,7 @@ and the message scale that CHEDDAR&amp;rsquo;s EvalMod assumes. It governs boots
 precision &amp;ndash; too small and large messages hit the sine-approximation domain
 edge, too large and the absolute noise floor (~ q0/scale) dominates small
 messages. When omitted, the emitter falls back to CHEDDAR&amp;rsquo;s default.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -2489,7 +2489,7 @@ the destination buffer hint. After bufferization the destination is a
 &lt;code>memref&amp;lt;!cheddar.context&amp;gt;&lt;/code> re-typed to &lt;code>std::shared_ptr&amp;lt;Context&amp;lt;word&amp;gt;&amp;gt;&amp;amp;&lt;/code> at
 the emitc boundary, so a generated &lt;code>__configure&lt;/code> hands the context back
 through an out-param: &lt;code>ctx_out = Context&amp;lt;word&amp;gt;::Create(params)&lt;/code>.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-5">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -2532,7 +2532,7 @@ through an out-param: &lt;code>ctx_out = Context&amp;lt;word&amp;gt;::Create(par
 owning user_interface; &lt;code>$output&lt;/code> is the destination buffer hint (becomes a
 &lt;code>std::unique_ptr&amp;lt;UserInterface&amp;lt;word&amp;gt;&amp;gt;&amp;amp;&lt;/code> out-param at the boundary):
 &lt;code>ui_out = std::make_unique&amp;lt;UserInterface&amp;lt;word&amp;gt;&amp;gt;(ctx)&lt;/code>.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-6">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -2574,7 +2574,7 @@ owning user_interface; &lt;code>$output&lt;/code> is the destination buffer hint
 &lt;/code>&lt;/pre>&lt;p>Calls encoder.Decode(message, pt). &lt;code>value&lt;/code> is the destination buffer the
 decoded message is written into (the DPS init); the DPS interface verifier
 ties it 1:1 to the &lt;code>decoded&lt;/code> result (same type).&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-7">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -2619,7 +2619,7 @@ ties it 1:1 to the &lt;code>decoded&lt;/code> result (same type).&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.decrypt` operands prop-dict attr-dict `:` functional-type(operands, results)
 &lt;/code>&lt;/pre>&lt;p>Calls ui.Decrypt(pt, ct). Test-only operation. &lt;code>$output&lt;/code> is the destination
 plaintext.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-8">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -2665,7 +2665,7 @@ plaintext.&lt;/p>
 &lt;/code>&lt;/pre>&lt;p>Calls encoder.Encode(pt, level, scale, message). The message is a vector
 of complex numbers (or reals). &lt;code>logScale&lt;/code> preserves HEIR&amp;rsquo;s logarithmic
 scale metadata for future use. &lt;code>$output&lt;/code> is the destination plaintext.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>, &lt;code>PlaintextEncodeOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>, &lt;code>PlaintextEncodeOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-1">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -2719,7 +2719,7 @@ number).
 The result is in RNS form for efficient ciphertext-scalar ops.
 CHEDDAR derives the exact RNS scale from the target level. &lt;code>$output&lt;/code> is the
 destination constant.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-2">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -2769,7 +2769,7 @@ destination constant.&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.encrypt` operands prop-dict attr-dict `:` functional-type(operands, results)
 &lt;/code>&lt;/pre>&lt;p>Calls ui.Encrypt(ct, pt). Test-only operation. &lt;code>$output&lt;/code> is the destination
 ciphertext.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-11">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -2816,7 +2816,7 @@ ciphertext.&lt;/p>
 input using CHEDDAR&amp;rsquo;s EvalPoly extension.
 &lt;code>level&lt;/code> is the level the input ciphertext enters at; &lt;code>outputLevel&lt;/code> is the
 level the result lands at after the polynomial&amp;rsquo;s multiplicative depth.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-3">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -2987,7 +2987,7 @@ level the result lands at after the polynomial&amp;rsquo;s multiplicative depth.
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.hconj` operands prop-dict attr-dict `:` functional-type(operands, results)
 &lt;/code>&lt;/pre>&lt;p>Calls context-&amp;gt;HConj(res, a, conj_key). The conjugation key is looked
 up from the &lt;code>$ui&lt;/code> UserInterface operand.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-16">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -3037,7 +3037,7 @@ up from the &lt;code>$ui&lt;/code> UserInterface operand.&lt;/p>
 &lt;/code>&lt;/pre>&lt;p>Computes res = conj(a) + b in a single fused GPU kernel.
 Calls context-&amp;gt;HConjAdd(res, a, b, conj_key). The conjugation key is
 looked up from the &lt;code>$ui&lt;/code> UserInterface operand.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-17">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -3091,7 +3091,7 @@ looked up from the &lt;code>$ui&lt;/code> UserInterface operand.&lt;/p>
 &lt;/code>&lt;/pre>&lt;p>Calls context-&amp;gt;HMult(res, a, b, mult_key, rescale).
 Single fused GPU kernel launch. The &lt;code>rescale&lt;/code> attribute controls whether
 rescaling is included (default: true).&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>IncreasesMulDepthOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>IncreasesMulDepthOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-4">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -3150,7 +3150,7 @@ rescaling is included (default: true).&lt;/p>
 &lt;/code>&lt;/pre>&lt;p>Calls context-&amp;gt;HRot(res, a, rot_key, distance). The rotation key is looked
 up from the &lt;code>$ui&lt;/code> UserInterface operand using &lt;code>distance&lt;/code>.
 Single fused GPU kernel. Supports both static and dynamic distances.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>, &lt;code>RotationOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>, &lt;code>RotationOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-5">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -3209,7 +3209,7 @@ Single fused GPU kernel. Supports both static and dynamic distances.&lt;/p>
 &lt;/code>&lt;/pre>&lt;p>Computes res = rotate(a, distance) + b in a single fused GPU kernel.
 Calls context-&amp;gt;HRotAdd(res, a, b, rot_key, distance). The rotation key
 is looked up from the &lt;code>$ui&lt;/code> UserInterface operand using &lt;code>distance&lt;/code>.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>, &lt;code>RotationOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>, &lt;code>RotationOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-6">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -3266,7 +3266,7 @@ is looked up from the &lt;code>$ui&lt;/code> UserInterface operand using &lt;cod
 &lt;p>Syntax:&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.level_down` operands prop-dict attr-dict `:` functional-type(operands, results)
 &lt;/code>&lt;/pre>&lt;p>Calls context-&amp;gt;LevelDown(res, a, target_level).&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-7">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -3319,7 +3319,7 @@ with BSGS optimization and hoisting.&lt;/p>
 &lt;p>The &lt;code>diagonals&lt;/code> input is a 2D tensor where each row is a non-zero diagonal.
 The &lt;code>diagonal_indices&lt;/code> attribute specifies which diagonal each row represents.
 The &lt;code>level&lt;/code> attribute specifies the modulus level for the operation.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>, &lt;code>RotationOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>, &lt;code>RotationOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-8">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -3384,7 +3384,7 @@ the in-place destination (the DPS init); the result is tied to it.&lt;/p>
 &lt;p>Note: this op would typically be called &lt;code>mac&lt;/code>,
 the current name reflects the spelling in Cheddar
 (&lt;code>MadUnsafe&lt;/code>).&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-23">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -3480,7 +3480,7 @@ call) for non-bootstrapping programs.&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.mult` operands prop-dict attr-dict `:` functional-type(operands, results)
 &lt;/code>&lt;/pre>&lt;p>Calls context-&amp;gt;Mult(res, a, b). Produces a degree-3 ciphertext.
 Does NOT include relinearization or rescaling.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>IncreasesMulDepthOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>IncreasesMulDepthOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-24">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -3527,7 +3527,7 @@ Does NOT include relinearization or rescaling.&lt;/p>
 &lt;p>&lt;em>Multiply a ciphertext by a constant (no rescale)&lt;/em>&lt;/p>
 &lt;p>Syntax:&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.mult_const` operands prop-dict attr-dict `:` functional-type(operands, results)
-&lt;/code>&lt;/pre>&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;/code>&lt;/pre>&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-25">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -3574,7 +3574,7 @@ Does NOT include relinearization or rescaling.&lt;/p>
 &lt;p>&lt;em>Multiply a ciphertext by a plaintext (no rescale)&lt;/em>&lt;/p>
 &lt;p>Syntax:&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.mult_plain` operands prop-dict attr-dict `:` functional-type(operands, results)
-&lt;/code>&lt;/pre>&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;/code>&lt;/pre>&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-26">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -3622,7 +3622,7 @@ Does NOT include relinearization or rescaling.&lt;/p>
 &lt;p>Syntax:&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.neg` operands prop-dict attr-dict `:` functional-type(operands, results)
 &lt;/code>&lt;/pre>&lt;p>Calls context-&amp;gt;Neg(res, a).&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-27">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -3678,7 +3678,7 @@ uses the context&amp;rsquo;s slot count). Must run after the boot context + user
 interface are created and (for programs that also rotate outside boot) after
 the program&amp;rsquo;s own &lt;code>prepare_rot_key&lt;/code>s, so all keys land in one EvkMap.&lt;/p>
 &lt;p>Traits: &lt;code>SameVariadicResultSize&lt;/code>&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-10">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -3732,7 +3732,7 @@ destination and the result is the updated UserInterface (threaded to the
 next setup op / the configure return). Must be called before using rotation
 with that distance; &lt;code>maxLevel&lt;/code> is the maximum ciphertext level at which the
 key will be used.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-11">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -3774,7 +3774,7 @@ key will be used.&lt;/p>
 &lt;p>Syntax:&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.relinearize` operands prop-dict attr-dict `:` functional-type(operands, results)
 &lt;/code>&lt;/pre>&lt;p>Calls context-&amp;gt;Relinearize(res, a, mult_key).&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-30">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -3823,7 +3823,7 @@ key will be used.&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.relinearize_rescale` operands prop-dict attr-dict `:` functional-type(operands, results)
 &lt;/code>&lt;/pre>&lt;p>Calls context-&amp;gt;RelinearizeRescale(res, a, mult_key). Faster than
 separate Relinearize + Rescale.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-31">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -3871,7 +3871,7 @@ separate Relinearize + Rescale.&lt;/p>
 &lt;p>Syntax:&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.rescale` operands prop-dict attr-dict `:` functional-type(operands, results)
 &lt;/code>&lt;/pre>&lt;p>Calls context-&amp;gt;Rescale(res, a). Reduces the ciphertext level by 1.&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-32">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -3915,7 +3915,7 @@ separate Relinearize + Rescale.&lt;/p>
 &lt;p>Syntax:&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.sub` operands prop-dict attr-dict `:` functional-type(operands, results)
 &lt;/code>&lt;/pre>&lt;p>Calls context-&amp;gt;Sub(res, a, b).&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-33">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -3962,7 +3962,7 @@ separate Relinearize + Rescale.&lt;/p>
 &lt;p>&lt;em>Subtract a plaintext from a ciphertext&lt;/em>&lt;/p>
 &lt;p>Syntax:&lt;/p>
 &lt;pre tabindex="0">&lt;code>operation ::= `cheddar.sub_plain` operands prop-dict attr-dict `:` functional-type(operands, results)
-&lt;/code>&lt;/pre>&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;/code>&lt;/pre>&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="operands-34">Operands:&lt;/h4>
 &lt;table>
 &lt;thead>
@@ -4197,7 +4197,7 @@ in &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
 &lt;li>Both operands must have matching form (&lt;code>lhs_form == rhs_form == out_form&lt;/code>).&lt;/li>
 &lt;/ul>
 &lt;p>Traits: &lt;code>CheddarGPU_NumAuxWithinOut&lt;/code>&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -5396,7 +5396,7 @@ Computes the Montgomery form multiplication of &lt;code>lhs&lt;/code> and &lt;co
 &lt;li>All operands are in &lt;code>eval&lt;/code> form.&lt;/li>
 &lt;/ul>
 &lt;p>Traits: &lt;code>CheddarGPU_NumAuxWithinOut&lt;/code>&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-25">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -5537,7 +5537,7 @@ in &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
 &lt;li>Preserves representation form (&lt;code>in_form == out_form&lt;/code>).&lt;/li>
 &lt;/ul>
 &lt;p>Traits: &lt;code>CheddarGPU_NumAuxWithinOut&lt;/code>, &lt;code>LimbRangesWithin&lt;/code>&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-28">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -5755,7 +5755,7 @@ to compute a Galois automorphism on a polynomial.&lt;/p>
 &lt;li>in-place permutation is not supported.&lt;/li>
 &lt;/ul>
 &lt;p>Traits: &lt;code>CheddarGPU_NumAuxWithinOut&lt;/code>, &lt;code>LimbRangesWithin&lt;/code>&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-32">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
@@ -6124,7 +6124,7 @@ in &lt;code>CheddarGPU_ParamsAttr&lt;/code>.&lt;/p>
 &lt;li>Both operands must have matching form (&lt;code>lhs_form == rhs_form == out_form&lt;/code>).&lt;/li>
 &lt;/ul>
 &lt;p>Traits: &lt;code>CheddarGPU_NumAuxWithinOut&lt;/code>&lt;/p>
-&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
+&lt;p>Interfaces: &lt;code>DestinationStyleOpInterface&lt;/code>, &lt;code>DpsBufferizationOpInterface&lt;/code>, &lt;code>MemoryEffectOpInterface&lt;/code>&lt;/p>
 &lt;h4 id="attributes-40">Attributes:&lt;/h4>
 &lt;table>
 &lt;tr>&lt;th>Attribute&lt;/th>&lt;th>MLIR Type&lt;/th>&lt;th>Description&lt;/th>&lt;/tr>
