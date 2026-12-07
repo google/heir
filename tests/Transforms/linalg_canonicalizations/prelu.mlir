@@ -140,3 +140,85 @@ func.func @prelu_attrs(%x: tensor<4xf32>) -> tensor<4xf32> {
   %0 = arith.select %c, %x, %ax {domain_lower = -2.0 : f64, domain_upper = 2.0 : f64, degree = 7 : i32} : tensor<4xi1>, tensor<4xf32>
   return %0 : tensor<4xf32>
 }
+
+// -----
+
+// A linalg.generic with a transposed output indexing map is not elementwise
+// a * x and must not be rewritten as PReLU.
+#id = affine_map<(d0, d1) -> (d0, d1)>
+#bcast = affine_map<(d0, d1) -> (0, 0)>
+#transpose = affine_map<(d0, d1) -> (d1, d0)>
+// CHECK: @not_prelu_transposed_output
+// CHECK: arith.select
+// CHECK-NOT: arith.maximumf
+func.func @not_prelu_transposed_output(%x: tensor<4x4xf32>) -> tensor<4x4xf32> {
+  %zero = arith.constant dense<0.0> : tensor<4x4xf32>
+  %a = arith.constant dense<0.25> : tensor<1x1xf32>
+  %empty = tensor.empty() : tensor<4x4xf32>
+  %c = arith.cmpf ogt, %x, %zero : tensor<4x4xf32>
+  %scaled = linalg.generic {
+      indexing_maps = [#bcast, #id, #transpose],
+      iterator_types = ["parallel", "parallel"]}
+      ins(%a, %x : tensor<1x1xf32>, tensor<4x4xf32>)
+      outs(%empty : tensor<4x4xf32>) {
+    ^bb0(%in0: f32, %in1: f32, %out: f32):
+      %m = arith.mulf %in0, %in1 : f32
+      linalg.yield %m : f32
+  } -> tensor<4x4xf32>
+  %0 = arith.select %c, %x, %scaled : tensor<4x4xi1>, tensor<4x4xf32>
+  return %0 : tensor<4x4xf32>
+}
+
+// -----
+
+// A linalg.generic multiplying x by itself (ins(%x, %x)) has no constant slope
+// and must not be rewritten as PReLU.
+#id = affine_map<(d0, d1) -> (d0, d1)>
+// CHECK: @not_prelu_x_times_x
+// CHECK: arith.select
+// CHECK-NOT: arith.maximumf
+func.func @not_prelu_x_times_x(%x: tensor<4x4xf32>) -> tensor<4x4xf32> {
+  %zero = arith.constant dense<0.0> : tensor<4x4xf32>
+  %empty = tensor.empty() : tensor<4x4xf32>
+  %c = arith.cmpf ogt, %x, %zero : tensor<4x4xf32>
+  %sq = linalg.generic {
+      indexing_maps = [#id, #id, #id],
+      iterator_types = ["parallel", "parallel"]}
+      ins(%x, %x : tensor<4x4xf32>, tensor<4x4xf32>)
+      outs(%empty : tensor<4x4xf32>) {
+    ^bb0(%in0: f32, %in1: f32, %out: f32):
+      %m = arith.mulf %in0, %in1 : f32
+      linalg.yield %m : f32
+  } -> tensor<4x4xf32>
+  %0 = arith.select %c, %x, %sq : tensor<4x4xi1>, tensor<4x4xf32>
+  return %0 : tensor<4x4xf32>
+}
+
+// -----
+
+// A linalg.generic with extra operations in its body between mulf and yield
+// must not be rewritten as PReLU.
+#id = affine_map<(d0, d1) -> (d0, d1)>
+#bcast = affine_map<(d0, d1) -> (0, 0)>
+func.func private @side_effect(f32)
+// CHECK: @not_prelu_extra_body_op
+// CHECK: arith.select
+// CHECK-NOT: arith.maximumf
+func.func @not_prelu_extra_body_op(%x: tensor<1x64xf32>) -> tensor<1x64xf32> {
+  %zero = arith.constant dense<0.0> : tensor<1x64xf32>
+  %a = arith.constant dense<0.25> : tensor<1x1xf32>
+  %empty = tensor.empty() : tensor<1x64xf32>
+  %c = arith.cmpf ogt, %x, %zero : tensor<1x64xf32>
+  %scaled = linalg.generic {
+      indexing_maps = [#bcast, #id, #id],
+      iterator_types = ["parallel", "parallel"]}
+      ins(%a, %x : tensor<1x1xf32>, tensor<1x64xf32>)
+      outs(%empty : tensor<1x64xf32>) {
+    ^bb0(%in0: f32, %in1: f32, %out: f32):
+      %m = arith.mulf %in0, %in1 : f32
+      func.call @side_effect(%m) : (f32) -> ()
+      linalg.yield %m : f32
+  } -> tensor<1x64xf32>
+  %0 = arith.select %c, %x, %scaled : tensor<1x64xi1>, tensor<1x64xf32>
+  return %0 : tensor<1x64xf32>
+}
