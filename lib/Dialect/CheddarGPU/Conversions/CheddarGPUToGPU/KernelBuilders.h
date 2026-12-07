@@ -69,6 +69,11 @@ void emit1DLaunch(ImplicitLocOpBuilder& b, gpu::GPUFuncOp kernelFunc,
                   int64_t totalThreads, ValueRange launchArgs,
                   int64_t blockDim = 256);
 
+/// Emits bit reversal of the low `numBits` bits of an `i32` value
+/// (`0 < numBits <= 32`) via `llvm.intr.bitreverse`, discarding higher bits
+/// and zero-extending to `i32`.
+Value buildBitReverse(ImplicitLocOpBuilder& b, Value val, uint32_t numBits);
+
 }  // namespace cheddar_gpu
 }  // namespace heir
 }  // namespace mlir

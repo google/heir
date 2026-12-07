@@ -16,6 +16,7 @@ def CheddarGPUToGPU : Pass<"cheddar-gpu-to-gpu", "ModuleOp"> {
     "mlir::arith::ArithDialect",
     "mlir::DLTIDialect",
     "mlir::gpu::GPUDialect",
+    "mlir::LLVM::LLVMDialect",
     "mlir::memref::MemRefDialect",
     "mlir::heir::cheddar_gpu::CheddarGPUDialect",
   ];

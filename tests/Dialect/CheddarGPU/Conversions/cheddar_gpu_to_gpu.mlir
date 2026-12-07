@@ -333,3 +333,96 @@ module attributes {cheddar_gpu.params = #params_const} {
     return
   }
 }
+
+// -----
+
+// CHECK-NOT: cheddar_gpu.permute
+// CHECK-NOT: cheddar_gpu.permute_2
+
+#params_perm = #cheddar_gpu.params<word = 32, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_perm} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-NOT: @__cheddar_primes
+  // CHECK:   gpu.func @cheddar_gpu_permute_w32_deg65536
+  // CHECK-SAME: (%[[P_OUT:.*]]: memref<?x65536xi32>, %[[P_IN:.*]]: memref<?x65536xi32>, %[[P_GAL:.*]]: i32, %[[P_OST:.*]]: index, %[[P_IST:.*]]: index) kernel {
+  // CHECK:     %[[P_BREV0:.*]] = llvm.intr.bitreverse(%{{.*}}) : (i32) -> i32
+  // CHECK:     %[[P_SH0:.*]] = arith.shrui %[[P_BREV0]], %{{.*}} : i32
+  // CHECK:     %[[P_ONE:.*]] = arith.constant 1 : i32
+  // CHECK:     %[[P_E:.*]] = arith.addi %[[P_SH0]], %[[P_ONE]] : i32
+  // CHECK:     %[[P_PROD:.*]] = arith.muli %[[P_E]], %[[P_GAL]] : i32
+  // CHECK:     %[[P_PM1:.*]] = arith.subi %[[P_PROD]], %[[P_ONE]] : i32
+  // CHECK:     %[[P_BREV1:.*]] = llvm.intr.bitreverse(%[[P_PM1]]) : (i32) -> i32
+  // CHECK:     %[[P_SH1:.*]] = arith.shrui %[[P_BREV1]], %{{.*}} : i32
+  // CHECK:     %[[P_INL:.*]] = arith.addi %{{.*}}, %[[P_IST]] : index
+  // CHECK:     %[[P_OUTL:.*]] = arith.addi %{{.*}}, %[[P_OST]] : index
+  // CHECK:     %[[P_VAL:.*]] = memref.load %[[P_IN]][%[[P_INL]], %{{.*}}]
+  // CHECK:     memref.store %[[P_VAL]], %[[P_OUT]][%[[P_OUTL]], %{{.*}}]
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_permute_2_w32_deg65536
+  // CHECK-SAME: (%[[P2_OBX:.*]]: memref<?x65536xi32>, %[[P2_OAX:.*]]: memref<?x65536xi32>, %[[P2_IBX:.*]]: memref<?x65536xi32>, %[[P2_IAX:.*]]: memref<?x65536xi32>, %{{.*}}: i32, %{{.*}}: index, %{{.*}}: index) kernel {
+  // CHECK:     %[[P2_VBX:.*]] = memref.load %[[P2_IBX]]
+  // CHECK:     memref.store %[[P2_VBX]], %[[P2_OBX]]
+  // CHECK:     %[[P2_VAX:.*]] = memref.load %[[P2_IAX]]
+  // CHECK:     memref.store %[[P2_VAX]], %[[P2_OAX]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_permute_galois
+  // CHECK-DAG: %[[GAL5:.*]] = arith.constant 5 : i32
+  // CHECK-DAG: %[[O0:.*]] = arith.constant 0 : index
+  // CHECK-DAG: %[[I0:.*]] = arith.constant 0 : index
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_permute_w32_deg65536
+  // CHECK-SAME: %[[GAL5]] : i32, %[[O0]] : index, %[[I0]] : index)
+  func.func @test_permute_galois(%out: memref<4x65536xi32>, %in: memref<4x65536xi32>) {
+    cheddar_gpu.permute %out, %in <{
+      galois = 5 : i64
+    }> : memref<4x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_permute_conj
+  // CHECK: %[[GAL_CONJ:.*]] = arith.constant 131071 : i32
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_permute_w32_deg65536
+  // CHECK-SAME: %[[GAL_CONJ]] : i32
+  func.func @test_permute_conj(%out: memref<4x65536xi32>, %in: memref<4x65536xi32>) {
+    cheddar_gpu.permute %out, %in <{
+      conj
+    }> : memref<4x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_permute_limb_ranges
+  // CHECK-DAG: %[[PR_GRID:.*]] = arith.constant 512 : index
+  // CHECK-DAG: %[[PR_OST:.*]] = arith.constant 2 : index
+  // CHECK-DAG: %[[PR_IST:.*]] = arith.constant 1 : index
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_permute_w32_deg65536 blocks in (%[[PR_GRID]], %{{.*}}, %{{.*}}) threads in (%{{.*}}, %{{.*}}, %{{.*}}) args({{.*}}%[[PR_OST]] : index, %[[PR_IST]] : index)
+  func.func @test_permute_limb_ranges(%out: memref<4x65536xi32>, %in: memref<4x65536xi32>) {
+    cheddar_gpu.permute %out, %in <{
+      galois = 5 : i64,
+      in_limb_range = array<i64: 1, 2>,
+      out_limb_range = array<i64: 2, 2>
+    }> : memref<4x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_permute_2_ops
+  // CHECK: %[[GAL125:.*]] = arith.constant 125 : i32
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_permute_2_w32_deg65536
+  // CHECK-SAME: %[[GAL125]] : i32
+  // CHECK: %[[GAL2_CONJ:.*]] = arith.constant 131071 : i32
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_permute_2_w32_deg65536
+  // CHECK-SAME: %[[GAL2_CONJ]] : i32
+  func.func @test_permute_2_ops(
+      %out_bx: memref<4x65536xi32>, %out_ax: memref<4x65536xi32>,
+      %in_bx: memref<4x65536xi32>, %in_ax: memref<4x65536xi32>) {
+    cheddar_gpu.permute_2 ins(%in_bx, %in_ax) outs(%out_bx, %out_ax) <{
+      galois = 125 : i64
+    }> : memref<4x65536xi32>
+    cheddar_gpu.permute_2 ins(%in_bx, %in_ax) outs(%out_bx, %out_ax) <{
+      conj
+    }> : memref<4x65536xi32>
+    return
+  }
+}

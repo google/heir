@@ -17,18 +17,19 @@
 #include "mlir/include/mlir/Dialect/DLTI/DLTI.h"          // from @llvm-project
 #include "mlir/include/mlir/Dialect/GPU/IR/GPUDialect.h"  // from @llvm-project
 #include "mlir/include/mlir/Dialect/GPU/IR/GPUDialectDecl.h"  // from @llvm-project
-#include "mlir/include/mlir/Dialect/MemRef/IR/MemRef.h"  // from @llvm-project
-#include "mlir/include/mlir/IR/Builders.h"               // from @llvm-project
-#include "mlir/include/mlir/IR/BuiltinAttributes.h"      // from @llvm-project
-#include "mlir/include/mlir/IR/BuiltinOps.h"             // from @llvm-project
-#include "mlir/include/mlir/IR/BuiltinTypeInterfaces.h"  // from @llvm-project
-#include "mlir/include/mlir/IR/BuiltinTypes.h"           // from @llvm-project
-#include "mlir/include/mlir/IR/Location.h"               // from @llvm-project
-#include "mlir/include/mlir/IR/MLIRContext.h"            // from @llvm-project
-#include "mlir/include/mlir/IR/OpDefinition.h"           // from @llvm-project
-#include "mlir/include/mlir/IR/Operation.h"              // from @llvm-project
-#include "mlir/include/mlir/IR/Value.h"                  // from @llvm-project
-#include "mlir/include/mlir/IR/ValueRange.h"             // from @llvm-project
+#include "mlir/include/mlir/Dialect/LLVMIR/LLVMDialect.h"  // from @llvm-project
+#include "mlir/include/mlir/Dialect/MemRef/IR/MemRef.h"    // from @llvm-project
+#include "mlir/include/mlir/IR/Builders.h"                 // from @llvm-project
+#include "mlir/include/mlir/IR/BuiltinAttributes.h"        // from @llvm-project
+#include "mlir/include/mlir/IR/BuiltinOps.h"               // from @llvm-project
+#include "mlir/include/mlir/IR/BuiltinTypeInterfaces.h"    // from @llvm-project
+#include "mlir/include/mlir/IR/BuiltinTypes.h"             // from @llvm-project
+#include "mlir/include/mlir/IR/Location.h"                 // from @llvm-project
+#include "mlir/include/mlir/IR/MLIRContext.h"              // from @llvm-project
+#include "mlir/include/mlir/IR/OpDefinition.h"             // from @llvm-project
+#include "mlir/include/mlir/IR/Operation.h"                // from @llvm-project
+#include "mlir/include/mlir/IR/Value.h"                    // from @llvm-project
+#include "mlir/include/mlir/IR/ValueRange.h"               // from @llvm-project
 #include "mlir/include/mlir/Interfaces/DataLayoutInterfaces.h"  // from @llvm-project
 #include "mlir/include/mlir/Support/LLVM.h"  // from @llvm-project
 
@@ -176,6 +177,35 @@ void emit1DLaunch(ImplicitLocOpBuilder& b, gpu::GPUFuncOp kernelFunc,
   gpu::LaunchFuncOp::create(b, kernelFunc, gpu::KernelDim3{gridX, c1, c1},
                             gpu::KernelDim3{blockX, c1, c1},
                             /*dynamicSharedMemorySize=*/Value(), launchArgs);
+}
+
+Value buildBitReverse(ImplicitLocOpBuilder& b, Value val, uint32_t numBits) {
+  assert(numBits > 0 && numBits <= 32 && "numBits must be in (0, 32]");
+  assert(val.getType().isInteger(32) && "val must be i32");
+  // Emit `llvm.intr.bitreverse` directly on `i32` so NVPTX selects a single
+  // `brev.b32` via `NVPTXTargetLowering` (`ISD::BITREVERSE` legal for i32/i64
+  // in llvm/lib/Target/NVPTX/NVPTXISelLowering.cpp) and `BREV_b32`
+  // (NVPTXInstrInfo.td).
+  //
+  // Alternative considered: a target-independent 5-step SWAR bit-reversal in
+  // `arith`, relying on `llvm::recognizeBSwapOrBitReverseIdiom`
+  // (llvm/lib/Transforms/Utils/Local.cpp, called from
+  // `InstCombinerImpl::visitOr` in InstCombineAndOrXor.cpp and
+  // `CodeGenPrepare::makeBitReverse` in CodeGenPrepare.cpp) to fold it to
+  // `llvm.bitreverse` -> `BREV_b32`. That does not work for the first
+  // bit-reversal in `permute`: because `coord.coeff = tid & (degree - 1)` has
+  // statically known-zero upper bits (e.g., 16 zero bits for degree 2^16),
+  // `recognizeBSwapOrBitReverseIdiom` narrows the idiom to
+  // `llvm.bitreverse.i16`, which NVPTX does not mark legal and expands back
+  // into 16-bit shift/mask/or PTX instructions.
+  Type i32Ty = b.getI32Type();
+  Value v = LLVM::BitReverseOp::create(b, i32Ty, val);
+  if (numBits < 32) {
+    Value alignShift = arith::ConstantIntOp::create(
+        b, i32Ty, static_cast<int64_t>(32 - numBits));
+    v = arith::ShRUIOp::create(b, v, alignShift);
+  }
+  return v;
 }
 
 }  // namespace cheddar_gpu
