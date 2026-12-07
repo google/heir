@@ -190,7 +190,7 @@ TEST(CodegenTest, ConvFilterRelationGenerated) {
   std::string expected = R"(
 for (int c0 = 0; c0 <= 8; c0 += 1)
   for (int c1 = max(max(max(-1, c0 - 4), -(c0 % 3) + c0 - 3), -(c0 % 3)); c1 <= min(min(min(9, c0 + 4), -(c0 % 3) + c0 + 5), -(c0 % 3) + 10); c1 += 1)
-    if (c1 + 1 >= (-c0 + c1 + 4) % 3 && ((-c0 + c1 + 4) % 3) + 7 >= c1 && ((-c0 + c1 + 4) % 3) + (c0 % 3) >= 1 && ((-c0 + c1 + 4) % 3) + (c0 % 3) <= 3)
+    if (((-c0 + c1 + 4) % 3) + (c0 % 3) >= 1 && c1 + 1 >= c0 % 3 && ((-c0 + c1 + 4) % 3) + (c0 % 3) <= 3 && (c0 % 3) + 7 >= c1)
       S((-c0 + c1 + 4) / 3, (-c0 + c1 + 4) % 3, c0, c1);
 )";
   ASSERT_THAT(actual, Eq(expected));

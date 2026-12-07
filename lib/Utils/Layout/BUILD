@@ -98,7 +98,9 @@ cc_library(
         ":IslConversion",
         ":Utils",
         "@isl",
+        "@llvm-project//llvm:Support",
         "@llvm-project//mlir:Analysis",
+        "@llvm-project//mlir:Support",
     ],
 )
 
