@@ -33,6 +33,7 @@
 #include "mlir/include/mlir/IR/BuiltinAttributes.h"      // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinTypeInterfaces.h"  // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinTypes.h"           // from @llvm-project
+#include "mlir/include/mlir/IR/Dominance.h"              // from @llvm-project
 #include "mlir/include/mlir/IR/ImplicitLocOpBuilder.h"   // from @llvm-project
 #include "mlir/include/mlir/IR/MLIRContext.h"            // from @llvm-project
 #include "mlir/include/mlir/IR/Matchers.h"               // from @llvm-project
@@ -40,6 +41,7 @@
 #include "mlir/include/mlir/IR/Types.h"                  // from @llvm-project
 #include "mlir/include/mlir/IR/Value.h"                  // from @llvm-project
 #include "mlir/include/mlir/Support/LLVM.h"              // from @llvm-project
+#include "mlir/include/mlir/Transforms/CSE.h"            // from @llvm-project
 #include "mlir/include/mlir/Transforms/GreedyPatternRewriteDriver.h"  // from @llvm-project
 
 // IWYU pragma: begin_keep
@@ -859,6 +861,48 @@ struct DecomposeSecretDivision : public OpRewritePattern<arith::DivFOp> {
   DataFlowSolver* solver;
 };
 
+// Rewrites min(x, 0) (or min(0, x)) to x - max(x, 0) when x is secret, so that:
+// 1. When both max(x, 0) and min(x, 0) appear (as in torch's ELU and
+//    LeakyReLU), CSE deduplicates the two ReLU approximations into one.
+// 2. ReluViaCompositeSign (--use-composite-relu) applies to min(x, 0) as well.
+// Cleartext min keeps its exact semantics, and ops in a linalg body are left
+// alone.
+template <typename OpTy>
+struct DecomposeMinWithZero : public OpRewritePattern<OpTy> {
+  DecomposeMinWithZero(MLIRContext* context, DataFlowSolver* solver)
+      : OpRewritePattern<OpTy>(context), solver(solver) {}
+
+  LogicalResult matchAndRewrite(OpTy op,
+                                PatternRewriter& rewriter) const override {
+    if (op->template getParentOfType<linalg::LinalgOp>()) return failure();
+    Value lhs = op.getLhs(), rhs = op.getRhs();
+    auto lhsConst = getSingleValueOrSplat(lhs);
+    auto rhsConst = getSingleValueOrSplat(rhs);
+    Value x, zero;
+    if (succeeded(rhsConst) && rhsConst->isZero()) {
+      x = lhs;
+      zero = rhs;
+    } else if (succeeded(lhsConst) && lhsConst->isZero()) {
+      x = rhs;
+      zero = lhs;
+    } else {
+      return failure();
+    }
+    if (!mlir::heir::isSecret(x, solver)) return failure();
+
+    Location loc = op.getLoc();
+    auto relu = arith::MaximumFOp::create(rewriter, loc, x, zero);
+    for (StringRef name : {"domain_lower", "domain_upper", "degree"}) {
+      if (Attribute attr = op->getAttr(name)) relu->setAttr(name, attr);
+    }
+    rewriter.replaceOpWithNewOp<arith::SubFOp>(op, x, relu);
+    return success();
+  }
+
+ private:
+  DataFlowSolver* solver;
+};
+
 struct PolynomialApproximation
     : impl::PolynomialApproximationBase<PolynomialApproximation> {
   using PolynomialApproximationBase::PolynomialApproximationBase;
@@ -877,12 +921,18 @@ struct PolynomialApproximation
         return signalPassFailure();
       }
       RewritePatternSet decompositions(context);
-      decompositions.add<DecomposeBinaryMinMax<arith::MaximumFOp, true>,
-                         DecomposeBinaryMinMax<arith::MaxNumFOp, true>,
-                         DecomposeBinaryMinMax<arith::MinimumFOp, false>,
-                         DecomposeBinaryMinMax<arith::MinNumFOp, false>,
-                         DecomposeSecretDivision>(context, &solver);
+      decompositions
+          .add<DecomposeBinaryMinMax<arith::MaximumFOp, true>,
+               DecomposeBinaryMinMax<arith::MaxNumFOp, true>,
+               DecomposeBinaryMinMax<arith::MinimumFOp, false>,
+               DecomposeBinaryMinMax<arith::MinNumFOp, false>,
+               DecomposeMinWithZero<arith::MinimumFOp>,
+               DecomposeMinWithZero<arith::MinNumFOp>, DecomposeSecretDivision>(
+              context, &solver);
       (void)applyPatternsGreedily(getOperation(), std::move(decompositions));
+      IRRewriter rewriter(context);
+      DominanceInfo domInfo(getOperation());
+      eliminateCommonSubExpressions(rewriter, domInfo, getOperation());
     }
 
     DataFlowSolver solver;
