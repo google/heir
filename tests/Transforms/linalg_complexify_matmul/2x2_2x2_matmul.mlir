@@ -87,29 +87,29 @@ module {
           : tensor<2x2xf32>
       %A = arith.constant dense<[[5.0, 6.0], [7.0, 8.0]]>
           : tensor<2x2xf32>
-  
+
       %Y = arith.constant dense<[[9.0, 10.0], [11.0, 12.0]]>
           : tensor<2x2xf32>
       %B = arith.constant dense<[[13.0, 14.0], [15.0, 16.0]]>
           : tensor<2x2xf32>
-  
+
       %result = func.call @complexify_transposed(%X, %A, %Y, %B)
           : (tensor<2x2xf32>, tensor<2x2xf32>,
              tensor<2x2xf32>, tensor<2x2xf32>)
             -> tensor<2x2xf32>
-  
+
       %unranked = tensor.cast %result
           : tensor<2x2xf32> to tensor<*xf32>
-  
+
       func.call @printMemrefF32(%unranked)
           : (tensor<*xf32>) -> ()
-  
+
       // CHECK: Unranked Memref base@ = {{0x[-9a-f]*}}
       // CHECK-SAME: rank = 2 offset = 0 sizes = [2, 2] strides = [2, 1] data =
       // CHECK-NEXT: [22730,   27498]
       // CHECK-NEXT: [51562,   62378]
-  
-  
+
+
       // Test 2: B(XA)C
       %B2 = arith.constant dense<[[1.0, 2.0], [3.0, 4.0]]>
           : tensor<2x2xf32>
@@ -119,26 +119,25 @@ module {
           : tensor<2x2xf32>
       %C2 = arith.constant dense<[[13.0, 14.0], [15.0, 16.0]]>
           : tensor<2x2xf32>
-  
+
       %result2 = func.call @complexify_right_left_right(%B2, %X2, %A2, %C2)
           : (tensor<2x2xf32>, tensor<2x2xf32>,
              tensor<2x2xf32>, tensor<2x2xf32>)
             -> tensor<2x2xf32>
-  
+
       %unranked2 = tensor.cast %result2
           : tensor<2x2xf32> to tensor<*xf32>
-  
+
       func.call @printMemrefF32(%unranked2)
           : (tensor<*xf32>) -> ()
-  
+
       // CHECK: Unranked Memref base@ = {{0x[-9a-f]*}}
       // CHECK-SAME: rank = 2 offset = 0 sizes = [2, 2] strides = [2, 1] data =
       // CHECK-NEXT: [24358,   26092]
       // CHECK-NEXT: [55262,   59196]
-  
+
       return
   }
 
   func.func private @printMemrefF32(tensor<*xf32>)
 }
-
