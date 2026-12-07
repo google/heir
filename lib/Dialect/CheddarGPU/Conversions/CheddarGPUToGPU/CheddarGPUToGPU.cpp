@@ -23,7 +23,8 @@
 #include "mlir/include/mlir/Dialect/Arith/IR/ArithDialect.h"  // from @llvm-project
 #include "mlir/include/mlir/Dialect/GPU/IR/GPUDialect.h"  // from @llvm-project
 #include "mlir/include/mlir/Dialect/GPU/IR/GPUDialectDecl.h"  // from @llvm-project
-#include "mlir/include/mlir/Dialect/MemRef/IR/MemRef.h"  // from @llvm-project
+#include "mlir/include/mlir/Dialect/LLVMIR/LLVMDialect.h"  // from @llvm-project
+#include "mlir/include/mlir/Dialect/MemRef/IR/MemRef.h"    // from @llvm-project
 #include "mlir/include/mlir/Dialect/MemRef/IR/MemRefDialect.h"  // from @llvm-project
 #include "mlir/include/mlir/IR/Builders.h"  // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinAttributeInterfaces.h"  // from @llvm-project
@@ -134,8 +135,15 @@ static FailureOr<int64_t> validateLaunchGeometry(Operation* op,
   return totalThreads;
 }
 
-static FailureOr<ElementwiseLaunchInfo> extractElementwiseInfo(
-    Operation* op, Type outBufType, std::optional<int64_t> numAuxAttr) {
+struct ValidatedPolyBuffer {
+  // Module-level FHE parameters extracted from cheddar_gpu.params.
+  ModuleParams modParams;
+  // Validated 2D identity-layout default-memory-space operand MemRefType.
+  MemRefType memrefType;
+};
+
+static FailureOr<ValidatedPolyBuffer> validatePolyBufferWithParams(
+    Operation* op, Type bufType) {
   if (auto dstOp = dyn_cast<DestinationStyleOpInterface>(op)) {
     if (!dstOp.hasPureBufferSemantics()) {
       return op->emitOpError(
@@ -144,8 +152,8 @@ static FailureOr<ElementwiseLaunchInfo> extractElementwiseInfo(
     }
   }
 
-  auto outType = dyn_cast<MemRefType>(outBufType);
-  if (!outType) {
+  auto memrefType = dyn_cast<MemRefType>(bufType);
+  if (!memrefType) {
     return op->emitOpError("requires memref operands");
   }
 
@@ -154,27 +162,40 @@ static FailureOr<ElementwiseLaunchInfo> extractElementwiseInfo(
     return op->emitOpError("missing cheddar_gpu.params on module");
   }
 
-  int64_t outCount = outType.getDimSize(0);
   int64_t degree = modParams->degree;
   uint32_t word = modParams->word;
-  size_t totalLimbs = modParams->params.getNumLimbs();
-
-  if (outType.getRank() != 2 || outType.getDimSize(1) != degree) {
+  if (memrefType.getRank() != 2 || memrefType.getDimSize(1) != degree) {
     return op->emitOpError(llvm::formatv(
         "operand degree ({0}) does not match module params degree ({1})",
-        outType.getRank() == 2 ? outType.getDimSize(1) : -1, degree));
+        memrefType.getRank() == 2 ? memrefType.getDimSize(1) : -1, degree));
   }
-  if (outType.getElementTypeBitWidth() != word) {
+  if (memrefType.getElementTypeBitWidth() != word) {
     return op->emitOpError(llvm::formatv(
         "operand bitwidth ({0}) does not match module params word ({1})",
-        outType.getElementTypeBitWidth(), word));
+        memrefType.getElementTypeBitWidth(), word));
   }
   // The ops' AllTypesMatch constraints give every polynomial buffer this same
   // type, so checking the first output covers all of them.
-  if (failed(validateKernelBufferType(op, outType))) return failure();
+  if (failed(validateKernelBufferType(op, memrefType))) return failure();
+
+  return ValidatedPolyBuffer{*modParams, memrefType};
+}
+
+static FailureOr<ElementwiseLaunchInfo> extractElementwiseInfo(
+    Operation* op, Type outBufType, std::optional<int64_t> numAuxAttr) {
+  FailureOr<ValidatedPolyBuffer> validated =
+      validatePolyBufferWithParams(op, outBufType);
+  if (failed(validated)) return failure();
+
+  const ModuleParams& modParams = validated->modParams;
+  MemRefType outType = validated->memrefType;
+  int64_t outCount = outType.getDimSize(0);
+  int64_t degree = modParams.degree;
+  uint32_t word = modParams.word;
+  size_t totalLimbs = modParams.params.getNumLimbs();
 
   int64_t numAux = numAuxAttr.value_or(0);
-  int64_t alpha = static_cast<int64_t>(modParams->params.getAux().size());
+  int64_t alpha = static_cast<int64_t>(modParams.params.getAux().size());
   int64_t numQ = outCount - numAux;
   int64_t auxStart = static_cast<int64_t>(totalLimbs) - alpha;
   if (numAux > alpha) {
@@ -199,8 +220,13 @@ static FailureOr<ElementwiseLaunchInfo> extractElementwiseInfo(
 }
 
 struct ThreadLimbAndCoeff {
+  // Limb index in [0, limbCount) as i32.
   Value localLimb;
+  // Coefficient index in [0, degree) as i32.
+  Value coeff;
+  // Coefficient index in [0, degree) as index.
   Value coeffIndex;
+  // Limb index in [0, limbCount) as index.
   Value localLimbIndex;
 };
 
@@ -232,7 +258,7 @@ static ThreadLimbAndCoeff emitThreadLimbAndCoeff(ImplicitLocOpBuilder& ib,
 
   Value coeffIndex = arith::IndexCastOp::create(ib, indexType, coeff);
   Value localLimbIndex = arith::IndexCastOp::create(ib, indexType, localLimb);
-  return {localLimb, coeffIndex, localLimbIndex};
+  return {localLimb, coeff, coeffIndex, localLimbIndex};
 }
 
 // Emits GPU thread indexing to map the current 1-D thread ID to its
@@ -787,6 +813,202 @@ struct ConvertZeroPadOp : public OpRewritePattern<ZeroPadOp> {
   }
 };
 
+// Generic Galois automorphism lowering helper for permute and permute_2.
+static LogicalResult rewritePermuteOp(
+    Operation* op, PatternRewriter& rewriter, ArrayRef<Value> outBuffers,
+    ArrayRef<Value> inBuffers, std::optional<int64_t> galoisAttr, bool conj,
+    std::optional<ArrayRef<int64_t>> outLimbRange,
+    std::optional<ArrayRef<int64_t>> inLimbRange) {
+  assert(outBuffers.size() == inBuffers.size() && !outBuffers.empty());
+
+  FailureOr<ValidatedPolyBuffer> validated =
+      validatePolyBufferWithParams(op, outBuffers.front().getType());
+  if (failed(validated)) return failure();
+
+  const ModuleParams& modParams = validated->modParams;
+  MemRefType outType = validated->memrefType;
+  int64_t degree = modParams.degree;
+  uint32_t word = modParams.word;
+
+  int64_t outStart = 0;
+  int64_t outCount = outType.getDimSize(0);
+  if (outLimbRange) {
+    outStart = (*outLimbRange)[0];
+    outCount = (*outLimbRange)[1];
+  }
+  int64_t inStart = 0;
+  int64_t inCount = outType.getDimSize(0);
+  if (inLimbRange) {
+    inStart = (*inLimbRange)[0];
+    inCount = (*inLimbRange)[1];
+  }
+  if (inCount != outCount) {
+    return op->emitOpError("permute limb count mismatch");
+  }
+
+  // Reject overlapping in-place permutation and duplicate output buffers,
+  // which would race across GPU threads.
+  bool rangesOverlap =
+      outStart < inStart + inCount && inStart < outStart + outCount;
+  if (rangesOverlap) {
+    for (Value outBuf : outBuffers) {
+      for (Value inBuf : inBuffers) {
+        if (outBuf == inBuf) {
+          return op->emitOpError("in-place permutation is not supported");
+        }
+      }
+    }
+  }
+  for (size_t i = 0; i < outBuffers.size(); ++i) {
+    for (size_t j = i + 1; j < outBuffers.size(); ++j) {
+      if (outBuffers[i] == outBuffers[j]) {
+        return op->emitOpError("output buffers must be distinct");
+      }
+    }
+  }
+
+  FailureOr<int64_t> totalThreads =
+      validateLaunchGeometry(op, outCount, degree);
+  if (failed(totalThreads)) return failure();
+
+  int64_t galois = 0;
+  if (conj) {
+    galois = 2 * degree - 1;
+  } else {
+    assert(galoisAttr.has_value() &&
+           "ExactlyOneOf<galois, conj> verified on op");
+    galois = *galoisAttr;
+    if (galois <= 0 || galois >= 2 * degree || (galois & 1) == 0) {
+      return op->emitOpError(llvm::formatv(
+          "galois factor ({0}) must be an odd integer in [1, {1})", galois,
+          2 * degree));
+    }
+  }
+
+  uint32_t bits = modParams.logN + 1;
+
+  ImplicitLocOpBuilder b(op->getLoc(), rewriter);
+  auto module = op->getParentOfType<ModuleOp>();
+  gpu::GPUModuleOp gpuMod = getOrCreateGpuModule(module);
+
+  std::string kernelName =
+      llvm::formatv("cheddar_gpu_{0}_w{1}_deg{2}", op->getName().stripDialect(),
+                    word, degree);
+
+  Type elemType = outType.getElementType();
+  auto dynMemrefType =
+      MemRefType::get({ShapedType::kDynamic, degree}, elemType);
+  Type i32Type = b.getI32Type();
+  Type indexType = b.getIndexType();
+  size_t numPolys = outBuffers.size();
+
+  SmallVector<Type> argTypes(2 * numPolys, dynMemrefType);
+  // `galois` is validated in [1, 2 * degree) <= 2^31 - 1, so passing it as i32
+  // keeps the entire Galois index calculation in 32-bit integer arithmetic.
+  argTypes.append({i32Type, indexType, indexType});
+  auto kernelType = FunctionType::get(b.getContext(), argTypes, {});
+
+  gpu::GPUFuncOp kernelFunc = getOrCreateKernel(
+      gpuMod, kernelName, kernelType,
+      [&](OpBuilder& kb, Location loc, Block* entryBlock) {
+        ImplicitLocOpBuilder ib(loc, kb);
+        size_t argIdx = 0;
+        SmallVector<Value> outArgs;
+        outArgs.reserve(numPolys);
+        for (size_t i = 0; i < numPolys; ++i) {
+          outArgs.push_back(entryBlock->getArgument(argIdx++));
+        }
+        SmallVector<Value> inArgs;
+        inArgs.reserve(numPolys);
+        for (size_t i = 0; i < numPolys; ++i) {
+          inArgs.push_back(entryBlock->getArgument(argIdx++));
+        }
+        Value galoisArg = entryBlock->getArgument(argIdx++);
+        Value outStartArg = entryBlock->getArgument(argIdx++);
+        Value inStartArg = entryBlock->getArgument(argIdx++);
+
+        ThreadLimbAndCoeff coord = emitThreadLimbAndCoeff(ib, degree);
+
+        // Compute src = brev_{logN+1}((brev_{logN+1}(x) + 1) * g - 1 mod 2N).
+        // Because both (brev(x) + 1) and g are odd, their product minus 1 is
+        // even, so its bit-reversal has bit (bits - 1) == 0 and xSrc32 lies in
+        // [0, degree).
+        Value xRev = buildBitReverse(ib, coord.coeff, bits);
+        Value one32 = arith::ConstantIntOp::create(ib, i32Type, 1);
+        Value xRevPlus1 = arith::AddIOp::create(ib, xRev, one32);
+        // Keep `(xRev + 1) * g - 1` in wrapping i32 (avoiding i64 widening and
+        // multi-instruction 64-bit multiplies on GPU): `xRevPlus1`,
+        // `galoisArg`, and `one32` are all i32, and `arith.muli`/`arith.subi`
+        // use default wrapping two's-complement semantics (no `nsw`/`nuw`,
+        // lowering to `mad.lo.s32` in PTX). Even when `(xRev + 1) * g` exceeds
+        // 2^32 (up to ~2^34 for degree 2^16), `validateLaunchGeometry` ensures
+        // `degree <= INT32_MAX` is a power of 2, so `bits = logN + 1 <= 31` and
+        // `2N = 2^bits` divides `2^32`. Wrapping mod 2^32 therefore preserves
+        // the exact low `bits` bits (mod 2N), and the trailing
+        // `buildBitReverse(..., bits)` shifts out all higher bits via
+        // `shrui (32 - bits)` without needing an explicit `& (2N - 1)` mask.
+        Value prod32 = arith::MulIOp::create(ib, xRevPlus1, galoisArg);
+        Value prodMinus1 = arith::SubIOp::create(ib, prod32, one32);
+        Value xSrc32 = buildBitReverse(ib, prodMinus1, bits);
+        Value xSrcIdx = arith::IndexCastOp::create(ib, indexType, xSrc32);
+
+        Value inLimb =
+            arith::AddIOp::create(ib, coord.localLimbIndex, inStartArg);
+        Value outLimb =
+            arith::AddIOp::create(ib, coord.localLimbIndex, outStartArg);
+
+        for (size_t i = 0; i < numPolys; ++i) {
+          Value val = memref::LoadOp::create(ib, inArgs[i],
+                                             ValueRange{inLimb, xSrcIdx});
+          memref::StoreOp::create(ib, val, outArgs[i],
+                                  ValueRange{outLimb, coord.coeffIndex});
+        }
+        gpu::ReturnOp::create(ib);
+      });
+
+  SmallVector<Value> launchArgs;
+  launchArgs.reserve(2 * numPolys + 3);
+  for (Value outBuf : outBuffers) {
+    launchArgs.push_back(castToDynamicFirstDim(b, op->getLoc(), outBuf));
+  }
+  for (Value inBuf : inBuffers) {
+    launchArgs.push_back(castToDynamicFirstDim(b, op->getLoc(), inBuf));
+  }
+  launchArgs.push_back(arith::ConstantIntOp::create(b, i32Type, galois));
+  launchArgs.push_back(arith::ConstantIndexOp::create(b, outStart));
+  launchArgs.push_back(arith::ConstantIndexOp::create(b, inStart));
+
+  emit1DLaunch(b, kernelFunc, *totalThreads, launchArgs, kBlockDim);
+
+  rewriter.eraseOp(op);
+  return success();
+}
+
+// 12. PermuteOp: Galois automorphism permutation in eval form
+struct ConvertPermuteOp : public OpRewritePattern<PermuteOp> {
+  using OpRewritePattern<PermuteOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(PermuteOp op,
+                                PatternRewriter& rewriter) const override {
+    return rewritePermuteOp(op, rewriter, {op.getOut()}, {op.getIn()},
+                            op.getGalois(), op.getConj(), op.getOutLimbRange(),
+                            op.getInLimbRange());
+  }
+};
+
+// 13. Permute2Op: Galois automorphism permutation for two polynomials
+struct ConvertPermute2Op : public OpRewritePattern<Permute2Op> {
+  using OpRewritePattern<Permute2Op>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(Permute2Op op,
+                                PatternRewriter& rewriter) const override {
+    return rewritePermuteOp(op, rewriter, {op.getOutBx(), op.getOutAx()},
+                            {op.getInBx(), op.getInAx()}, op.getGalois(),
+                            op.getConj(), op.getOutLimbRange(),
+                            op.getInLimbRange());
+  }
+};
+
 struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
   using impl::CheddarGPUToGPUBase<CheddarGPUToGPU>::CheddarGPUToGPUBase;
 
@@ -795,17 +1017,18 @@ struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
     ModuleOp module = getOperation();
 
     RewritePatternSet patterns(context);
-    patterns
-        .add<ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op,
-             ConvertSub2Op, ConvertNeg2Op, ConvertAddConstOp, ConvertSubConstOp,
-             ConvertSubOppositeConstOp, ConvertCopyOp, ConvertZeroPadOp>(
-            context);
+    patterns.add<ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op,
+                 ConvertSub2Op, ConvertNeg2Op, ConvertAddConstOp,
+                 ConvertSubConstOp, ConvertSubOppositeConstOp, ConvertCopyOp,
+                 ConvertZeroPadOp, ConvertPermuteOp, ConvertPermute2Op>(
+        context);
 
     ConversionTarget target(*context);
     target.addLegalDialect<arith::ArithDialect, gpu::GPUDialect,
-                           memref::MemRefDialect>();
+                           LLVM::LLVMDialect, memref::MemRefDialect>();
     target.addIllegalOp<AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op, AddConstOp,
-                        SubConstOp, SubOppositeConstOp, CopyOp, ZeroPadOp>();
+                        SubConstOp, SubOppositeConstOp, CopyOp, ZeroPadOp,
+                        PermuteOp, Permute2Op>();
 
     if (failed(applyPartialConversion(module, target, std::move(patterns)))) {
       signalPassFailure();

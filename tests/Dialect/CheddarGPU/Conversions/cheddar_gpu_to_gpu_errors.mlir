@@ -340,3 +340,173 @@ module {
     return
   }
 }
+
+// -----
+
+module {
+  func.func @test_permute_missing_params(%out: memref<1x256xi32>, %in: memref<1x256xi32>) {
+    // expected-error @below {{missing cheddar_gpu.params on module}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute'}}
+    cheddar_gpu.permute %out, %in <{
+      galois = 5 : i64
+    }> : memref<1x256xi32>
+    return
+  }
+}
+
+// -----
+
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_permute_tensor_requires_buffer(%out: tensor<2x256xi32>, %in: tensor<2x256xi32>) -> tensor<2x256xi32> {
+    // expected-error @below {{requires buffer operands; run --one-shot-bufferize before --cheddar-gpu-to-gpu}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute'}}
+    %res = cheddar_gpu.permute %out, %in <{
+      galois = 5 : i64
+    }> : tensor<2x256xi32> -> tensor<2x256xi32>
+    return %res : tensor<2x256xi32>
+  }
+}
+
+// -----
+
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_permute_limb_count_mismatch(%out: memref<2x256xi32>, %in: memref<2x256xi32>) {
+    // expected-error @below {{permute limb count mismatch}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute'}}
+    cheddar_gpu.permute %out, %in <{
+      galois = 5 : i64,
+      in_limb_range = array<i64: 0, 1>,
+      out_limb_range = array<i64: 0, 2>
+    }> : memref<2x256xi32>
+    return
+  }
+}
+
+// -----
+
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_permute_2_non_identity_layout(
+      %out_bx: memref<1x256xi32, strided<[?, ?], offset: ?>>,
+      %out_ax: memref<1x256xi32, strided<[?, ?], offset: ?>>,
+      %in_bx: memref<1x256xi32, strided<[?, ?], offset: ?>>,
+      %in_ax: memref<1x256xi32, strided<[?, ?], offset: ?>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_2'}}
+    cheddar_gpu.permute_2 ins(%in_bx, %in_ax) outs(%out_bx, %out_ax) <{
+      galois = 5 : i64
+    }> : memref<1x256xi32, strided<[?, ?], offset: ?>>
+    return
+  }
+}
+
+// -----
+
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_permute_even_galois(%out: memref<1x256xi32>, %in: memref<1x256xi32>) {
+    // expected-error @below {{galois factor (2) must be an odd integer in [1, 512)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute'}}
+    cheddar_gpu.permute %out, %in <{
+      galois = 2 : i64
+    }> : memref<1x256xi32>
+    return
+  }
+}
+
+// -----
+
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_permute_non_positive_galois(%out: memref<1x256xi32>, %in: memref<1x256xi32>) {
+    // expected-error @below {{galois factor (-1) must be an odd integer in [1, 512)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute'}}
+    cheddar_gpu.permute %out, %in <{
+      galois = -1 : i64
+    }> : memref<1x256xi32>
+    return
+  }
+}
+
+// -----
+
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_permute_galois_out_of_range(%out: memref<1x256xi32>, %in: memref<1x256xi32>) {
+    // expected-error @below {{galois factor (513) must be an odd integer in [1, 512)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute'}}
+    cheddar_gpu.permute %out, %in <{
+      galois = 513 : i64
+    }> : memref<1x256xi32>
+    return
+  }
+}
+
+// -----
+
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_permute_in_place(%buf: memref<1x256xi32>) {
+    // expected-error @below {{in-place permutation is not supported}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute'}}
+    cheddar_gpu.permute %buf, %buf <{
+      galois = 5 : i64
+    }> : memref<1x256xi32>
+    return
+  }
+}
+
+// -----
+
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_permute_2_duplicate_outputs(
+      %out: memref<1x256xi32>, %in_bx: memref<1x256xi32>, %in_ax: memref<1x256xi32>) {
+    // expected-error @below {{output buffers must be distinct}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_2'}}
+    cheddar_gpu.permute_2 ins(%in_bx, %in_ax) outs(%out, %out) <{
+      galois = 5 : i64
+    }> : memref<1x256xi32>
+    return
+  }
+}
+
+// -----
+
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_permute_degree_mismatch(%out: memref<1x512xi32>, %in: memref<1x512xi32>) {
+    // expected-error @below {{operand degree (512) does not match module params degree (256)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute'}}
+    cheddar_gpu.permute %out, %in <{
+      galois = 5 : i64
+    }> : memref<1x512xi32>
+    return
+  }
+}
+
+// -----
+
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_permute_bitwidth_mismatch(%out: memref<1x256xi64>, %in: memref<1x256xi64>) {
+    // expected-error @below {{operand bitwidth (64) does not match module params word (32)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute'}}
+    cheddar_gpu.permute %out, %in <{
+      galois = 5 : i64
+    }> : memref<1x256xi64>
+    return
+  }
+}
