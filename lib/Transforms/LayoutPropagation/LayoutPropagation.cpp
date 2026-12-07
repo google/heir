@@ -1077,6 +1077,27 @@ LogicalResult LayoutPropagation::visitOperation(Conv2DOp op) {
   return alignInitWithResultLayout(op, op.getOutputs().front(), resultLayout);
 }
 
+// The Halevi-Shoup kernel packs each diagonal of the expanded filter matrix
+// into a single ciphertext, so both of its (padded) dimensions must fit in
+// one. Otherwise the diagonal layout silently drops the rows beyond the slot
+// count, and the kernel produces fewer ciphertexts than the result layout.
+static LogicalResult checkConvFilterFitsInSingleCiphertext(
+    Operation* op, RankedTensorType expandedFilterType, int64_t minSlotCount) {
+  int64_t requiredSlots = llvm::PowerOf2Ceil(std::max(
+      expandedFilterType.getDimSize(0), expandedFilterType.getDimSize(1)));
+  if (requiredSlots > minSlotCount) {
+    return op->emitOpError()
+           << "expanded filter matrix of shape "
+           << expandedFilterType.getDimSize(0) << "x"
+           << expandedFilterType.getDimSize(1)
+           << " does not fit in a single ciphertext of " << minSlotCount
+           << " slots; multi-ciphertext convolutions are not yet supported. "
+              "Set min-slot-count to at least "
+           << requiredSlots;
+  }
+  return success();
+}
+
 LogicalResult LayoutPropagation::visitOperation(Conv1DNcwFcwOp op) {
   LLVM_DEBUG(llvm::dbgs() << "Specializing visitor on Conv1DNcwFcwOp\n");
   Value data = op.getInputs().front();
@@ -1126,6 +1147,13 @@ LogicalResult LayoutPropagation::visitOperation(Conv1DNcwFcwOp op) {
 
   // The kernel for this operation requires expanding the conv filter matrix
   // into a larger matrix and then diagonalizing.
+  RankedTensorType expandedFilterType = get1dConvCwFcwFilterExpandedType(
+      filterType, matrixOperand.dataType, stride, matrixOperand.padding,
+      /*interchangeRows=*/interchangeRows);
+  if (failed(checkConvFilterFitsInSingleCiphertext(op, expandedFilterType,
+                                                   minSlotCount))) {
+    return failure();
+  }
   LayoutAttr filterLayout = getComposedLayoutAttr(filter);
   auto convRelation = get1dConvCwFcwFilterDiagonalizedRelation(
       filterType, matrixOperand.dataType, stride, matrixOperand.padding,
@@ -1300,6 +1328,13 @@ LogicalResult LayoutPropagation::visitOperation(Conv2DNchwFchwOp op) {
   Value originalFilter = filter;
   if (auto assignOp = filter.getDefiningOp<AssignLayoutOp>()) {
     originalFilter = assignOp.getValue();
+  }
+  RankedTensorType expandedFilterType = get2dConvChwFchwFilterExpandedType(
+      filterType, matrixOperand.dataType, matrixOperand.padding, strides,
+      interchangeRows);
+  if (failed(checkConvFilterFitsInSingleCiphertext(op, expandedFilterType,
+                                                   minSlotCount))) {
+    return failure();
   }
   auto maybeRels = get2dConvChwFchwFilterAsSequence(
       filterType, matrixOperand.dataType, strides, matrixOperand.padding,
