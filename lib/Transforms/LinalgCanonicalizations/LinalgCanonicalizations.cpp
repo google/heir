@@ -1456,28 +1456,38 @@ static Operation* getConstantScaleOf(Value value, Value x) {
     Value other = mul.getLhs() == x   ? mul.getRhs()
                   : mul.getRhs() == x ? mul.getLhs()
                                       : nullptr;
-    return other && matchPattern(other, m_Constant()) ? op : nullptr;
+    return other && other != x && matchPattern(other, m_Constant()) ? op
+                                                                    : nullptr;
   }
 
   auto generic = dyn_cast<linalg::GenericOp>(op);
-  if (!generic || generic.getNumDpsInputs() != 2 ||
-      generic.getNumResults() != 1 ||
-      generic.getNumParallelLoops() != generic.getNumLoops())
+  if (!generic || !generic.hasPureTensorSemantics() ||
+      generic.getNumDpsInputs() != 2 || generic.getNumResults() != 1 ||
+      generic.getNumParallelLoops() != generic.getNumLoops() ||
+      !generic.getMatchingIndexingMap(generic.getDpsInitOperand(0))
+           .isIdentity())
     return nullptr;
   Block* body = generic.getBody();
+  if (body->getOperations().size() != 2) return nullptr;
   auto yield = cast<linalg::YieldOp>(body->getTerminator());
   auto mul = yield.getOperand(0).getDefiningOp<arith::MulFOp>();
   if (!mul || &body->front() != mul.getOperation()) return nullptr;
   if (!llvm::is_contained({mul.getLhs(), mul.getRhs()}, body->getArgument(0)) ||
       !llvm::is_contained({mul.getLhs(), mul.getRhs()}, body->getArgument(1)))
     return nullptr;
+  bool sawX = false;
+  bool sawConstant = false;
   for (OpOperand* input : generic.getDpsInputOperands()) {
     AffineMap map = generic.getMatchingIndexingMap(input);
-    if (input->get() == x && map.isIdentity()) continue;
-    if (input->get() != x && matchPattern(input->get(), m_Constant())) continue;
-    return nullptr;
+    if (input->get() == x && map.isIdentity()) {
+      sawX = true;
+    } else if (input->get() != x && matchPattern(input->get(), m_Constant())) {
+      sawConstant = true;
+    } else {
+      return nullptr;
+    }
   }
-  return llvm::is_contained(generic.getDpsInputs(), x) ? op : nullptr;
+  return sawX && sawConstant ? op : nullptr;
 }
 
 // Rewrites a PReLU, select(x > 0, x, a * x) or select(x < 0, a * x, x) for a
