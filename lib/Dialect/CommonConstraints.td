@@ -1,6 +1,7 @@
 #ifndef LIB_DIALECT_COMMONCONSTRAINTS_TD_
 #define LIB_DIALECT_COMMONCONSTRAINTS_TD_
 
+include "mlir/IR/AttrTypeBase.td"
 include "mlir/IR/CommonAttrConstraints.td"
 include "mlir/IR/CommonTypeConstraints.td"
 include "mlir/IR/Constraints.td"
@@ -144,5 +145,64 @@ class SameDegree<list<string> n>
 class PerLimbOf<string vec, string poly>
     : DimRel<vec, 0, "==", poly, 0,
              "'" # vec # "' has one entry per limb of '" # poly # "'">;
+
+//===----------------------------------------------------------------------===//
+// AttrDef Parameter PredAttrTrait Helpers
+//===----------------------------------------------------------------------===//
+
+class AttrParamPositive<string p> : PredAttrTrait<
+    "'" # p # "' is positive",
+    CPred<"static_cast<int64_t>($" # p # ") > 0">>;
+
+class AttrParamInRange<string p, int lo, int hi> : PredAttrTrait<
+    "'" # p # "' is in [" # lo # ", " # hi # "]",
+    CPred<"static_cast<int64_t>($" # p # ") >= " # lo
+          # " && static_cast<int64_t>($" # p # ") <= " # hi>>;
+
+class AttrParamRel<string lhs, string cmp, string rhs> : PredAttrTrait<
+    "'" # lhs # "' is " # cmp # " '" # rhs # "'",
+    CPred<"$" # lhs # " " # cmp # " $" # rhs>>;
+
+class AttrParamOneOf<string p, list<int> values> : PredAttrTrait<
+    "'" # p # "' is one of {"
+    # !interleave(!foreach(val, values, val), ", ") # "}",
+    CPred<"::llvm::is_contained(::std::initializer_list<int64_t>{"
+          # !interleave(!foreach(val, values, val), ", ")
+          # "}, static_cast<int64_t>($" # p # "))">>;
+
+class OptionalAttrParamOneOf<string p, list<int> values> : PredAttrTrait<
+    "'" # p # "' (if present) is one of {"
+    # !interleave(!foreach(val, values, val), ", ") # "}",
+    CPred<"!$" # p # ".has_value() || ::llvm::is_contained("
+          # "::std::initializer_list<int64_t>{"
+          # !interleave(!foreach(val, values, val), ", ")
+          # "}, static_cast<int64_t>(*$" # p # "))">>;
+
+class AttrParamNonEmptyStr<string p> : PredAttrTrait<
+    "'" # p # "' is non-empty",
+    CPred<"$" # p # " && !$" # p # ".getValue().empty()">>;
+
+class AttrParamNonEmptyArray<string p> : PredAttrTrait<
+    "'" # p # "' is non-empty",
+    CPred<"$" # p # " && !$" # p # ".empty()">>;
+
+class AttrParamArrayCountInRange<string p, int lo, int hi> : PredAttrTrait<
+    "'" # p # "' has " # lo # " to " # hi # " entries",
+    CPred<"$" # p # " && static_cast<int64_t>($" # p # ".size()) >= " # lo
+          # " && static_cast<int64_t>($" # p # ".size()) <= " # hi>>;
+
+class OptionalAttrParamArrayCount<string p, int n> : PredAttrTrait<
+    "'" # p # "' (if present) has exactly " # n # " elements",
+    CPred<"!$" # p # " || static_cast<int64_t>($" # p # ".size()) == " # n>>;
+
+class AttrParamArrayAll<string p, string elemPred, string descr> : PredAttrTrait<
+    descr,
+    CPred<"$" # p # " && ::llvm::all_of($" # p
+          # ".asArrayRef(), [&](auto _elem) { return "
+          # !subst("$_self", "_elem", elemPred) # "; })">>;
+
+class OptionalAttrParamRequiredWhen<string p, string cond> : PredAttrTrait<
+    "'" # p # "' is required when '" # cond # "' is true",
+    CPred<"!$" # cond # " || $" # p # ".has_value()">>;
 
 #endif  // LIB_DIALECT_COMMONCONSTRAINTS_TD_

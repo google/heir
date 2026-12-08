@@ -2,6 +2,7 @@
 #define LIB_DIALECT_CHEDDAR_IR_CHEDDARATTRIBUTES_TD_
 
 include "lib/Dialect/Cheddar/IR/CheddarDialect.td"
+include "lib/Dialect/CommonConstraints.td"
 include "mlir/IR/AttrTypeBase.td"
 include "mlir/IR/BuiltinAttributeInterfaces.td"
 include "mlir/IR/DialectBase.td"
@@ -14,7 +15,16 @@ class Cheddar_Attribute<string attrName, string attrMnemonic, list<Trait> traits
 }
 
 def Cheddar_ParameterSetAttr
-    : Cheddar_Attribute<"ParameterSet", "parameter_set"> {
+    : Cheddar_Attribute<"ParameterSet", "parameter_set", [
+        AttrParamPositive<"logN">,
+        AttrParamPositive<"logScale">,
+        AttrParamNonEmptyArray<"mainPrimes">,
+        AttrParamNonEmptyArray<"auxPrimes">,
+        OptionalAttrParamArrayCount<"additionalBase", 2>,
+        OptionalAttrParamOneOf<"wordBits", [32, 64]>,
+        OptionalAttrParamRequiredWhen<"numCtsLevels", "boot">,
+        OptionalAttrParamRequiredWhen<"numStcLevels", "boot">,
+      ]> {
   let summary = "CHEDDAR runtime parameter set";
   let description = [{
     Records the parameters needed to construct a `cheddar::Parameter<word>` (and

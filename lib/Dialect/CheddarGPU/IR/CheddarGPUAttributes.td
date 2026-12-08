@@ -3,6 +3,7 @@
 
 include "lib/Dialect/CheddarGPU/IR/CheddarGPUDialect.td"
 include "lib/Dialect/CheddarGPU/IR/CheddarGPUEnums.td"
+include "lib/Dialect/CommonConstraints.td"
 
 include "mlir/IR/AttrTypeBase.td"
 include "mlir/IR/DialectBase.td"
@@ -28,7 +29,21 @@ def CheddarGPU_HoistPhaseKindAttr : EnumAttr<CheddarGPU_Dialect, CheddarGPU_Hois
 
 // === Params Attribute ===
 
-def CheddarGPU_ParamsAttr : CheddarGPU_Attr<"Params", "params"> {
+// Every prime must lie in (0, 2^(word-1)), leaving the top bit of each word
+// free as headroom for modular arithmetic.
+class CheddarGPU_PrimesInWordRange<string p> : AttrParamArrayAll<
+    p,
+    "$_self > 0 && static_cast<uint64_t>($_self) < (uint64_t{1} << ($word - 1))",
+    "every entry of '" # p # "' is in (0, 2^(word - 1))">;
+
+def CheddarGPU_ParamsAttr : CheddarGPU_Attr<"Params", "params", [
+    AttrParamOneOf<"word", [32, 64]>,
+    AttrParamPositive<"log_n">,
+    AttrParamPositive<"alpha">,
+    CheddarGPU_PrimesInWordRange<"ter">,
+    CheddarGPU_PrimesInWordRange<"main">,
+    CheddarGPU_PrimesInWordRange<"aux">,
+  ]> {
   let summary = "Cheddar GPU scheme parameters";
   let description = [{
     Module-level attribute encoding scheme parameters and modulus chain info.
@@ -50,7 +65,6 @@ def CheddarGPU_ParamsAttr : CheddarGPU_Attr<"Params", "params"> {
   );
 
   let assemblyFormat = "`<` struct(params) `>`";
-  let genVerifyDecl = 1;
 
   let extraClassDeclaration = [{
     /// Total number of limbs across ter, main, and aux primes.

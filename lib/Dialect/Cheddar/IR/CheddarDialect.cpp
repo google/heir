@@ -1,14 +1,17 @@
 #include "lib/Dialect/Cheddar/IR/CheddarDialect.h"
 
-#include "llvm/include/llvm/ADT/TypeSwitch.h"            // from @llvm-project
-#include "mlir/include/mlir/IR/Builders.h"               // from @llvm-project
-#include "mlir/include/mlir/IR/DialectImplementation.h"  // from @llvm-project
-
-// NOLINTNEXTLINE(misc-include-cleaner): Required to define CheddarOps
+// IWYU pragma: begin_keep
+#include <cstdint>
+#include <initializer_list>
 
 #include "lib/Dialect/Cheddar/IR/CheddarAttributes.h"
 #include "lib/Dialect/Cheddar/IR/CheddarOps.h"
 #include "lib/Dialect/Cheddar/IR/CheddarTypes.h"
+#include "llvm/include/llvm/ADT/STLExtras.h"             // from @llvm-project
+#include "llvm/include/llvm/ADT/TypeSwitch.h"            // from @llvm-project
+#include "mlir/include/mlir/IR/Builders.h"               // from @llvm-project
+#include "mlir/include/mlir/IR/DialectImplementation.h"  // from @llvm-project
+// IWYU pragma: end_keep
 
 // Generated definitions
 #include "lib/Dialect/Cheddar/IR/CheddarDialect.cpp.inc"

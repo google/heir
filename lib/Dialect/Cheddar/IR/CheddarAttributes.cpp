@@ -22,19 +22,6 @@ LogicalResult ParameterSetAttr::verify(
     DenseI32ArrayAttr additionalBase, std::optional<int> denseHammingWeight,
     std::optional<int> sparseHammingWeight, bool boot,
     std::optional<int> numCtsLevels, std::optional<int> numStcLevels) {
-  if (logN <= 0) {
-    return emitError() << "logN must be positive, got " << logN;
-  }
-  if (logScale <= 0) {
-    return emitError() << "logScale must be positive, got " << logScale;
-  }
-  if (!mainPrimes || mainPrimes.empty()) {
-    return emitError() << "mainPrimes must not be empty";
-  }
-  if (!auxPrimes || auxPrimes.empty()) {
-    return emitError() << "auxPrimes must not be empty";
-  }
-
   if (levelConfig) {
     ArrayRef<int32_t> levels = levelConfig.asArrayRef();
     if (levels.empty()) {
@@ -68,24 +55,6 @@ LogicalResult ParameterSetAttr::verify(
                          << *defaultEncryptionLevel << ") must be in range [0, "
                          << numLevels << ") given levelConfig with "
                          << numLevels << " levels";
-    }
-  }
-
-  if (additionalBase && additionalBase.size() != 2) {
-    return emitError() << "additionalBase must have exactly 2 elements, got "
-                       << additionalBase.size();
-  }
-
-  if (wordBits.has_value() && *wordBits != 32 && *wordBits != 64) {
-    return emitError() << "wordBits must be 32 or 64, got " << *wordBits;
-  }
-
-  if (boot) {
-    if (!numCtsLevels.has_value()) {
-      return emitError() << "numCtsLevels is required when boot is true";
-    }
-    if (!numStcLevels.has_value()) {
-      return emitError() << "numStcLevels is required when boot is true";
     }
   }
 

@@ -1,21 +1,21 @@
 // RUN: heir-opt --split-input-file --verify-diagnostics %s
 
-// expected-error @+1 {{logN must be positive, got 0}}
+// expected-error @+1 {{failed to verify that 'logN' is positive}}
 #invalid_log_n = #cheddar.parameter_set<logN = 0, logScale = 35, mainPrimes = [1], auxPrimes = [2]>
 
 // -----
 
-// expected-error @+1 {{logScale must be positive, got -1}}
+// expected-error @+1 {{failed to verify that 'logScale' is positive}}
 #invalid_log_scale = #cheddar.parameter_set<logN = 16, logScale = -1, mainPrimes = [1], auxPrimes = [2]>
 
 // -----
 
-// expected-error @+1 {{mainPrimes must not be empty}}
+// expected-error @+1 {{failed to verify that 'mainPrimes' is non-empty}}
 #invalid_main_primes = #cheddar.parameter_set<logN = 16, logScale = 35, mainPrimes = [], auxPrimes = [2]>
 
 // -----
 
-// expected-error @+1 {{auxPrimes must not be empty}}
+// expected-error @+1 {{failed to verify that 'auxPrimes' is non-empty}}
 #invalid_aux_primes = #cheddar.parameter_set<logN = 16, logScale = 35, mainPrimes = [1], auxPrimes = []>
 
 // -----
@@ -30,22 +30,22 @@
 
 // -----
 
-// expected-error @+1 {{additionalBase must have exactly 2 elements, got 1}}
+// expected-error @+1 {{failed to verify that 'additionalBase' (if present) has exactly 2 elements}}
 #invalid_additional_base = #cheddar.parameter_set<logN = 16, logScale = 35, mainPrimes = [1], auxPrimes = [2], additionalBase = [0]>
 
 // -----
 
-// expected-error @+1 {{wordBits must be 32 or 64, got 16}}
+// expected-error @+1 {{failed to verify that 'wordBits' (if present) is one of {32, 64}}}
 #invalid_word_bits = #cheddar.parameter_set<logN = 16, logScale = 35, mainPrimes = [1], auxPrimes = [2], wordBits = 16>
 
 // -----
 
-// expected-error @+1 {{numCtsLevels is required when boot is true}}
+// expected-error @+1 {{failed to verify that 'numCtsLevels' is required when 'boot' is true}}
 #invalid_boot_missing_cts = #cheddar.parameter_set<logN = 16, logScale = 35, mainPrimes = [1], auxPrimes = [2], boot = true, numStcLevels = 3>
 
 // -----
 
-// expected-error @+1 {{numStcLevels is required when boot is true}}
+// expected-error @+1 {{failed to verify that 'numStcLevels' is required when 'boot' is true}}
 #invalid_boot_missing_stc = #cheddar.parameter_set<logN = 16, logScale = 35, mainPrimes = [1], auxPrimes = [2], boot = true, numCtsLevels = 4>
 
 // -----
