@@ -33,9 +33,9 @@
 #modulus_chain_L3_C2_ = #lwe.modulus_chain<elements = <1095233372161 : i64, 1032955396097 : i64, 1005037682689 : i64, 998595133441 : i64>, current = 2>
 #modulus_chain_L3_C0_ = #lwe.modulus_chain<elements = <1095233372161 : i64, 1032955396097 : i64, 1005037682689 : i64, 998595133441 : i64>, current = 0>
 
-!ct3 = !lwe.lwe_ciphertext<plaintext_space = #plaintext_space, ciphertext_space = #ciphertext_space_L3_, key = #key, modulus_chain = #modulus_chain_L3_C3_>
-!ct2 = !lwe.lwe_ciphertext<plaintext_space = #plaintext_space, ciphertext_space = #ciphertext_space_L2_, key = #key, modulus_chain = #modulus_chain_L3_C2_>
-!ct0 = !lwe.lwe_ciphertext<plaintext_space = #plaintext_space, ciphertext_space = #ciphertext_space_L0_, key = #key, modulus_chain = #modulus_chain_L3_C0_>
+!ct3 = !lwe.lwe_ciphertext<encoding = #full_crt_packing_encoding, ciphertext_space = #ciphertext_space_L3_, key = #key, modulus_chain = #modulus_chain_L3_C3_>
+!ct2 = !lwe.lwe_ciphertext<encoding = #full_crt_packing_encoding, ciphertext_space = #ciphertext_space_L2_, key = #key, modulus_chain = #modulus_chain_L3_C2_>
+!ct0 = !lwe.lwe_ciphertext<encoding = #full_crt_packing_encoding, ciphertext_space = #ciphertext_space_L0_, key = #key, modulus_chain = #modulus_chain_L3_C0_>
 
 module {
   // CHECK: func.func @test_bgv
@@ -44,11 +44,11 @@ module {
   func.func @test_bgv(%ct: !ct3, %pt: !pt) -> !ct0 {
     // CHECK: bgv.modulus_switch
     // CHECK-SAME: mgmt.mgmt = #mgmt.mgmt<level = 2>
-    %ct_reduced = bgv.modulus_switch %ct {to_ring = #ring_rns_L2_1_x1024_} : !ct3 -> !ct2
+    %ct_reduced = bgv.modulus_switch %ct <to_ring = #ring_rns_L2_1_x1024_> : !ct3 -> !ct2
 
     // CHECK: bgv.level_reduce
     // CHECK-SAME: mgmt.mgmt = #mgmt.mgmt<level = 0>
-    %ct_reduced2 = bgv.level_reduce %ct_reduced {levelToDrop = 2 : i64} : !ct2 -> !ct0
+    %ct_reduced2 = bgv.level_reduce %ct_reduced <levelToDrop = 2> : !ct2 -> !ct0
 
     // CHECK: mgmt.init
     // CHECK-SAME: mgmt.mgmt = #mgmt.mgmt<level = 0>

@@ -19,11 +19,11 @@
 #ciphertext_space_L0_D10_ = #lwe.ciphertext_space<ring = #ring_rns_L0_1_x1024_, encryption_type = lsb, size = 10>
 
 !pt = !lwe.lwe_plaintext<plaintext_space = #plaintext_space>
-!ct = !lwe.lwe_ciphertext<plaintext_space = #plaintext_space, ciphertext_space = #ciphertext_space_L0_, key = #key, modulus_chain = #modulus_chain_L5_C0_>
+!ct = !lwe.lwe_ciphertext<encoding = #full_crt_packing_encoding, ciphertext_space = #ciphertext_space_L0_, key = #key, modulus_chain = #modulus_chain_L5_C0_>
 !sk = !lwe.lwe_secret_key<key = #key, ring = #ring_rns_L0_1_x1024_>
 
 func.func @test_encrypt(%arg0: tensor<32xi3>, %arg1: !sk) -> !ct {
-  %0 = lwe.rlwe_encode %arg0 {encoding = #full_crt_packing_encoding, ring = #ring_Z65537_i64_1_x1024_} : tensor<32xi3> -> !pt
+  %0 = lwe.rlwe_encode %arg0 <encoding = #full_crt_packing_encoding, ring = #ring_Z65537_i64_1_x1024_> : tensor<32xi3> -> !pt
   // CHECK: lwe.rlwe_encrypt
   %1 = lwe.rlwe_encrypt %0, %arg1 : (!pt, !sk) -> !ct
   return %1 : !ct

@@ -4,13 +4,17 @@
 #include <cassert>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <vector>
 
 #include "lib/Utils/Layout/IslConversion.h"
 #include "lib/Utils/Layout/Utils.h"
+#include "llvm/include/llvm/ADT/DynamicAPInt.h"       // from @llvm-project
+#include "llvm/include/llvm/Support/ErrorHandling.h"  // from @llvm-project
 #include "mlir/include/mlir/Analysis/Presburger/IntegerRelation.h"  // from @llvm-project
 #include "mlir/include/mlir/Analysis/Presburger/PresburgerSpace.h"  // from @llvm-project
+#include "mlir/include/mlir/Analysis/Presburger/Simplex.h"  // from @llvm-project
 
 // ISL
 #include "include/isl/ctx.h"                 // from @isl
@@ -26,7 +30,6 @@
 namespace mlir {
 namespace heir {
 
-using presburger::BoundType;
 using presburger::VarKind;
 
 template <typename T>
@@ -34,21 +37,47 @@ std::vector<std::vector<T>> evaluateLayout(
     const presburger::IntegerRelation& relation,
     std::function<T(const std::vector<int64_t>&)> getValueFn,
     std::optional<SmallVector<int64_t>> outputShape = std::nullopt) {
+  if (relation.getNumRangeVars() != 2) {
+    llvm::report_fatal_error(
+        "evaluateLayout: expected exactly 2 range variables");
+  }
   int64_t numCt, numSlot;
   if (outputShape.has_value()) {
+    if (outputShape->size() != 2) {
+      llvm::report_fatal_error("evaluateLayout: expected 2D outputShape");
+    }
     numCt = outputShape.value()[0];
     numSlot = outputShape.value()[1];
   } else {
-    auto ctBound = relation.getConstantBound64(
-        BoundType::UB, relation.getVarKindOffset(VarKind::Range));
-    assert(ctBound.has_value() &&
-           "expected a constant bound for the number of ciphertexts");
-    auto slotBond = relation.getConstantBound64(
-        BoundType::UB, relation.getVarKindOffset(VarKind::Range) + 1);
-    assert(slotBond.has_value() &&
-           "expected a constant bound for the number of slots");
-    numCt = ctBound.value() + 1;
-    numSlot = slotBond.value() + 1;
+    // Use Simplex::computeIntegerBounds after linear-time GCD tightening
+    // instead of IntegerRelation::getConstantBound64, which runs
+    // Fourier-Motzkin elimination and can blow up on complex composed layout
+    // relations.
+    presburger::IntegerRelation tightened = relation;
+    tightened.removeTrivialRedundancy();
+    presburger::Simplex simplex(tightened);
+    unsigned rangeOffset = tightened.getVarKindOffset(VarKind::Range);
+    auto getUb = [&](unsigned varPos) -> int64_t {
+      SmallVector<llvm::DynamicAPInt> coeffs(tightened.getNumVars() + 1,
+                                             llvm::DynamicAPInt(0));
+      coeffs[varPos] = llvm::DynamicAPInt(1);
+      auto bounds = simplex.computeIntegerBounds(coeffs);
+      if (!bounds.second.isBounded()) {
+        llvm::report_fatal_error(
+            "evaluateLayout: expected a constant bound for range variable");
+      }
+      const llvm::DynamicAPInt& ub = *bounds.second;
+      if (ub < -1 || ub > std::numeric_limits<int64_t>::max() - 1) {
+        llvm::report_fatal_error(
+            "evaluateLayout: range variable upper bound out of int64_t range");
+      }
+      return static_cast<int64_t>(ub);
+    };
+    numCt = getUb(rangeOffset) + 1;
+    numSlot = getUb(rangeOffset + 1) + 1;
+  }
+  if (numCt < 0 || numSlot < 0) {
+    llvm::report_fatal_error("evaluateLayout: negative output shape");
   }
   std::vector<std::vector<T>> result(numCt, std::vector<T>(numSlot, 0));
 
@@ -59,6 +88,10 @@ std::vector<std::vector<T>> evaluateLayout(
   for (const auto& pointPair : collector.points) {
     std::vector<int64_t> domainPoint = pointPair.first;
     std::vector<int64_t> rangePoint = pointPair.second;
+    if (rangePoint[0] < 0 || rangePoint[0] >= numCt || rangePoint[1] < 0 ||
+        rangePoint[1] >= numSlot) {
+      llvm::report_fatal_error("evaluateLayout: range point out of bounds");
+    }
     result[rangePoint[0]][rangePoint[1]] = getValueFn(domainPoint);
   }
   return result;

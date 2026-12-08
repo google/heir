@@ -402,7 +402,7 @@ LogicalResult JaxiteWordEmitter::printOperation(DecryptOp op) {
   auto ctx = variableNames->getNameForValue(op.getCryptoContext());
   auto sk = variableNames->getNameForValue(op.getSecretKey());
   auto ct = variableNames->getNameForValue(op.getCiphertext());
-  auto result = variableNames->getNameForValue(op.getResult());
+  [[maybe_unused]] auto result = variableNames->getNameForValue(op.getResult());
   os << ctx << ".secret_key = " << sk << "\n";
   emitAssignPrefix(op.getResult());
   os << ctx << ".decrypt(" << ct << ")\n";
@@ -745,7 +745,7 @@ LogicalResult JaxiteWordEmitter::printOperation(tensor::ExtractSliceOp op) {
     if (i > 0) os << ", ";
 
     std::string offsetStr;
-    if (auto intAttr = offsets[i].dyn_cast<Attribute>()) {
+    if (auto intAttr = llvm::dyn_cast<Attribute>(offsets[i])) {
       offsetStr =
           std::to_string(cast<IntegerAttr>(intAttr).getValue().getSExtValue());
     } else {
@@ -791,7 +791,7 @@ LogicalResult JaxiteWordEmitter::printOperation(tensor::InsertSliceOp op) {
     if (i > 0) os << ", ";
 
     std::string offsetStr;
-    if (auto intAttr = offsets[i].dyn_cast<Attribute>()) {
+    if (auto intAttr = llvm::dyn_cast<Attribute>(offsets[i])) {
       offsetStr =
           std::to_string(cast<IntegerAttr>(intAttr).getValue().getSExtValue());
     } else {
@@ -811,7 +811,7 @@ LogicalResult JaxiteWordEmitter::printOperation(tensor::InsertSliceOp op) {
 }
 
 LogicalResult JaxiteWordEmitter::printOperation(scf::ForOp op) {
-  for (auto i = 0; i < op.getNumRegionIterArgs(); ++i) {
+  for (unsigned i = 0; i < op.getNumRegionIterArgs(); ++i) {
     Value result = op.getResults()[i];
     Value operand = op.getInitArgs()[i];
     Value iterArg = op.getRegionIterArgs()[i];
@@ -867,7 +867,7 @@ LogicalResult JaxiteWordEmitter::printOperation(scf::ForOp op) {
 }
 
 LogicalResult JaxiteWordEmitter::printOperation(scf::IfOp op) {
-  for (auto i = 0; i < op.getNumResults(); ++i) {
+  for (unsigned i = 0; i < op.getNumResults(); ++i) {
     Value result = op.getResults()[i];
     Value thenYielded = op.thenYield().getResults()[i];
     Value elseYielded = op.elseYield().getResults()[i];
@@ -911,7 +911,7 @@ LogicalResult JaxiteWordEmitter::printOperation(scf::IfOp op) {
 
 LogicalResult JaxiteWordEmitter::printOperation(scf::YieldOp op) {
   if (auto ifOp = dyn_cast<scf::IfOp>(op->getParentOp())) {
-    for (auto i = 0; i < op.getNumOperands(); ++i) {
+    for (unsigned i = 0; i < op.getNumOperands(); ++i) {
       Value operand = op.getOperands()[i];
       Value result = ifOp.getResults()[i];
       if (!isa<ShapedType>(result.getType())) {

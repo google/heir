@@ -5,11 +5,15 @@
 
 #include "lib/Dialect/BGV/Conversions/BGVToLWE/BGVToLWE.h"
 #include "lib/Dialect/CKKS/Transforms/CKKSToLWE.h"
+#include "lib/Dialect/CKKS/Transforms/DecomposeRelinearize.h"
 #include "lib/Dialect/Debug/Transforms/ValidateNames.h"
+#include "lib/Dialect/Kernel/Transforms/PrepareLinearTransforms.h"
 #include "lib/Dialect/LWE/Conversions/LWEToLattigo/LWEToLattigo.h"
 #include "lib/Dialect/LWE/Conversions/LWEToOpenfhe/LWEToOpenfhe.h"
+#include "lib/Dialect/LWE/Conversions/LWEToPolynomial/LWEToPolynomial.h"
 #include "lib/Dialect/LWE/Transforms/AddDebugPort.h"
 #include "lib/Dialect/LWE/Transforms/AnnotatePlaintextLevel.h"
+#include "lib/Dialect/LWE/Transforms/DecomposeLWEOps.h"
 #include "lib/Dialect/LWE/Transforms/ImplementTrivialEncryptionAsAddition.h"
 #include "lib/Dialect/Lattigo/Transforms/AllocToInPlace.h"
 #include "lib/Dialect/Lattigo/Transforms/ConfigureCryptoContext.h"
@@ -17,9 +21,12 @@
 #include "lib/Dialect/Openfhe/Transforms/ConfigureCryptoContext.h"
 #include "lib/Dialect/Openfhe/Transforms/CountAddAndKeySwitch.h"
 #include "lib/Dialect/Openfhe/Transforms/FastRotationPrecompute.h"
+#include "lib/Dialect/Polynomial/Transforms/AttachNTTRoots.h"
+#include "lib/Dialect/Polynomial/Transforms/PolyMulToNTT.h"
 #include "lib/Dialect/Preprocessing/Conversions/PreprocessingToLattigo/PreprocessingToLattigo.h"
 #include "lib/Dialect/Preprocessing/Conversions/PreprocessingToOpenfhe/PreprocessingToOpenfhe.h"
 #include "lib/Dialect/Preprocessing/Transforms/ValidatePreprocessing.h"
+#include "lib/Dialect/RNS/Transforms/LowerConvertBasis.h"
 #include "lib/Dialect/Secret/Conversions/SecretToBGV/SecretToBGV.h"
 #include "lib/Dialect/Secret/Conversions/SecretToCKKS/SecretToCKKS.h"
 #include "lib/Dialect/Secret/Conversions/SecretToModArith/SecretToModArith.h"
@@ -100,7 +107,6 @@ void hecoSIMDVectorizerPipelineBuilder(OpPassManager& manager,
                                        bool disableLoopUnroll) {
   // For now we unroll loops to enable insert-rotate, but we would like to be
   // smarter about this and do an affine loop analysis.
-  // TODO(#589): avoid unrolling loops
   if (!disableLoopUnroll) {
     manager.addPass(createFullLoopUnroll());
   }
@@ -167,6 +173,7 @@ void cleanupAfterLowerAssignLayout(OpPassManager& pm) {
   pm.addPass(createSCCPPass());
   pm.addPass(createCanonicalizerPass());
   pm.addPass(createCSEPass());
+  pm.addPass(createLoopInvariantCodeMotionPass());
   pm.addPass(createRemoveDeadValuesPass());
   pm.addPass(createSymbolDCEPass());
   pm.addPass(createCanonicalizerPass());
@@ -497,6 +504,7 @@ void mlirToRLWEPipeline(OpPassManager& pm,
       generateParamOptions.scalingModBits = options.scalingModBits;
       generateParamOptions.minSlotCount = options.minSlotCount;
       generateParamOptions.usePublicKey = options.usePublicKey;
+      generateParamOptions.parameterFile = options.parameterFile;
       pm.addPass(createGenerateParamCKKS(generateParamOptions));
 
       PopulateScaleCKKSOptions populateScaleCKKSOptions;
@@ -548,17 +556,28 @@ void mlirToRLWEPipeline(OpPassManager& pm,
 
   pm.addPass(createForwardInsertToExtract());
   pm.addPass(createCanonicalizerPass());
+
+  // Record the level each plaintext is used at, so backends can encode only the
+  // limbs it needs. This must run before CSE, which could otherwise merge
+  // identical encode ops used at different levels (invalidating targets that
+  // require exact level matching).
+  pm.addPass(lwe::createAnnotatePlaintextLevel());
   pm.addPass(createCSEPass());
   pm.addPass(createSymbolDCEPass());
 
   // TODO(#2554): skip this pass if the backend supports trivial encryption
   pm.addPass(lwe::createImplementTrivialEncryptionAsAddition());
 
-  // Record the level each plaintext is used at, so backends can encode only the
-  // limbs it needs. This must run after the CSE above, which merges identical
-  // encode ops, and before split-preprocessing, which severs the use chain
+  // Annotate levels again after trivial encryption is lowered to addition,
+  // which synthesizes fresh encode ops for zero-encryptions at lower levels.
+  // This must also run before split-preprocessing, which severs the use chain
   // from an encode op to the ciphertext op consuming it.
   pm.addPass(lwe::createAnnotatePlaintextLevel());
+
+  // Split each linear transform into a cleartext preparation (which
+  // split-preprocessing below hoists out of the hot path) and an application
+  // that only needs the ciphertext, for backends that support it.
+  pm.addPass(kernel::createPrepareLinearTransforms());
 
   // Add a __preprocessed helper for offline pre-packing of plaintexts
   if (options.enableSplitPreprocessing) {
@@ -591,30 +610,44 @@ RLWEPipelineBuilder mlirToRLWEPipelineBuilder(const RLWEScheme scheme) {
   };
 }
 
+static void addRLWELoweringPasses(OpPassManager& pm,
+                                  const BackendOptions& options) {
+  // Convert to (common trivial subset of) LWE
+  // TODO (#1193): Replace `--bgv-to-lwe` with `--bgv-common-to-lwe`
+  pm.addPass(bgv::createBGVToLWE());
+  pm.addPass(ckks::createCKKSToLWE());
+
+  if (!extConstOutputDir.empty()) {
+    ExternalizeConstantsOptions extConstOptions;
+    extConstOptions.outputDir = extConstOutputDir;
+    extConstOptions.runtimeLoadDir = extConstRuntimeLoadDir;
+    extConstOptions.thresholdElements = extConstThreshold;
+    pm.addPass(createExternalizeConstants(extConstOptions));
+  }
+
+  // insert debug handler calls
+  lwe::AddDebugPortOptions addDebugPortOptions{
+      .entryFunction = options.entryFunction,
+      .insertDebugAfterEveryOp = options.debug,
+  };
+  pm.addPass(lwe::createAddDebugPort(addDebugPortOptions));
+}
+
+static void addCleanupPasses(OpPassManager& pm) {
+  pm.addPass(createRemoveUnusedPureCall());
+  pm.addPass(createRemoveDeadValuesPass());
+  pm.addPass(createCSEPass());
+  pm.addPass(createCanonicalizerPass());
+  pm.addPass(createSymbolDCEPass());
+}
+
 BackendPipelineBuilder toOpenFhePipelineBuilder() {
   return [=](OpPassManager& pm, const BackendOptions& options) {
     // Canonicalize to ensure the ciphertext operands are in the first operand
     // of ct-pt ops.
     pm.addPass(createCanonicalizerPass());
 
-    // Convert the common trivial subset of CKKS/BGV to LWE
-    pm.addPass(bgv::createBGVToLWE());
-    pm.addPass(ckks::createCKKSToLWE());
-
-    if (!extConstOutputDir.empty()) {
-      ExternalizeConstantsOptions extConstOptions;
-      extConstOptions.outputDir = extConstOutputDir;
-      extConstOptions.runtimeLoadDir = extConstRuntimeLoadDir;
-      extConstOptions.thresholdElements = extConstThreshold;
-      pm.addPass(createExternalizeConstants(extConstOptions));
-    }
-
-    // insert debug handler calls
-    lwe::AddDebugPortOptions addDebugPortOptions{
-        .entryFunction = options.entryFunction,
-        .insertDebugAfterEveryOp = options.debug,
-    };
-    pm.addPass(lwe::createAddDebugPort(addDebugPortOptions));
+    addRLWELoweringPasses(pm, options);
 
     // Convert LWE (and scheme-specific CKKS/BGV ops) to OpenFHE
     pm.addPass(lwe::createLWEToOpenfhe());
@@ -644,35 +677,13 @@ BackendPipelineBuilder toOpenFhePipelineBuilder() {
     pm.addPass(createCSEPass());
     pm.addPass(openfhe::createAllocToInPlace());
 
-    pm.addPass(createRemoveUnusedPureCall());
-    pm.addPass(createRemoveDeadValuesPass());
-    pm.addPass(createCSEPass());
-    pm.addPass(createCanonicalizerPass());
-    pm.addPass(createSymbolDCEPass());
+    addCleanupPasses(pm);
   };
 }
 
 BackendPipelineBuilder toLattigoPipelineBuilder() {
   return [=](OpPassManager& pm, const BackendOptions& options) {
-    // Convert to (common trivial subset of) LWE
-    // TODO (#1193): Replace `--bgv-to-lwe` with `--bgv-common-to-lwe`
-    pm.addPass(bgv::createBGVToLWE());
-    pm.addPass(ckks::createCKKSToLWE());
-
-    if (!extConstOutputDir.empty()) {
-      ExternalizeConstantsOptions extConstOptions;
-      extConstOptions.outputDir = extConstOutputDir;
-      extConstOptions.runtimeLoadDir = extConstRuntimeLoadDir;
-      extConstOptions.thresholdElements = extConstThreshold;
-      pm.addPass(createExternalizeConstants(extConstOptions));
-    }
-
-    // insert debug handler calls
-    lwe::AddDebugPortOptions addDebugPortOptions{
-        .entryFunction = options.entryFunction,
-        .insertDebugAfterEveryOp = options.debug,
-    };
-    pm.addPass(lwe::createAddDebugPort(addDebugPortOptions));
+    addRLWELoweringPasses(pm, options);
 
     // Convert LWE (and scheme-specific BGV ops) to Lattigo
     pm.addPass(lwe::createLWEToLattigo());
@@ -691,10 +702,7 @@ BackendPipelineBuilder toLattigoPipelineBuilder() {
     pm.addPass(
         lattigo::createConfigureCryptoContext(configureCryptoContextOptions));
 
-    pm.addPass(createRemoveUnusedPureCall());
-    pm.addPass(createCSEPass());
-    pm.addPass(createCanonicalizerPass());
-    pm.addPass(createSymbolDCEPass());
+    addCleanupPasses(pm);
 
     // Bufferize without deallocation because golang has garbage collection.
     prepareForBufferize(pm);
@@ -720,6 +728,16 @@ void linalgPreprocessingBuilder(OpPassManager& manager) {
   manager.addPass(createLinalgCanonicalizations());
   manager.addPass(createReductionCanonicalizations());
   manager.addPass(createSoftmaxCanonicalizations());
+}
+
+void ckksToPolynomialPipelineBuilder(OpPassManager& pm) {
+  pm.addPass(ckks::createDecomposeRelinearize());
+  pm.addPass(ckks::createCKKSToLWE());
+  pm.addPass(lwe::createDecomposeLWEOps());
+  pm.addPass(lwe::createLWEToPolynomial());
+  pm.addNestedPass<func::FuncOp>(polynomial::createPolyMulToNTT());
+  pm.addPass(polynomial::createAttachNTTRoots());
+  pm.addPass(rns::createLowerConvertBasis());
 }
 
 void torchLinalgToCkksBuilder(OpPassManager& manager,
@@ -749,6 +767,7 @@ void torchLinalgToCkksBuilder(OpPassManager& manager,
   suboptions.plaintextExecutionResultFileName =
       options.plaintextExecutionResultFileName;
   suboptions.codegenStrategy = options.codegenStrategy;
+  suboptions.parameterFile = options.parameterFile;
 
   mlirToRLWEPipelineBuilder(mlir::heir::RLWEScheme::ckksScheme)(manager,
                                                                 suboptions);

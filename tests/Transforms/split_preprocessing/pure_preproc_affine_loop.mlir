@@ -9,8 +9,8 @@
 !rns_L2 = !rns.rns<!Z36028797017456641_i64, !Z35184371138561_i64, !Z35184372121601_i64>
 !pt = !lwe.lwe_plaintext<plaintext_space = <ring = #ring_f64_1_x1024, encoding = #inverse_canonical_encoding>>
 #ring_rns_L2_1_x1024 = #polynomial.ring<coefficientType = !rns_L2, polynomialModulus = <1 + x**1024>>
-#ciphertext_space_L2 = #lwe.ciphertext_space<ring = #ring_rns_L2_1_x1024, encryption_type = mix>
-!ct_L2 = !lwe.lwe_ciphertext<plaintext_space = <ring = #ring_f64_1_x1024, encoding = #inverse_canonical_encoding>, ciphertext_space = #ciphertext_space_L2, key = #key, modulus_chain = #lwe.modulus_chain<elements = <36028797017456641 : i64, 35184371138561 : i64, 35184372121601 : i64>, current = 2>>
+#ciphertext_space_L2 = #lwe.ciphertext_space<ring = #ring_rns_L2_1_x1024, encryption_type = ckks>
+!ct_L2 = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ciphertext_space_L2, key = #key, modulus_chain = #lwe.modulus_chain<elements = <36028797017456641 : i64, 35184371138561 : i64, 35184372121601 : i64>, current = 2>>
 
 // CHECK:     func.func @pure_preproc_affine_loop__preprocessing() -> !preprocessing.storage<!pt>
 // CHECK:       %[[STORAGE:.*]] = preprocessing.empty
@@ -27,7 +27,7 @@ module attributes {backend.openfhe, ckks.schemeParam = #ckks.scheme_param<logN =
 
     %0 = affine.for %arg1 = 0 to 4 iter_args(%arg2 = %empty) -> (tensor<4x!pt>) {
       %extracted_slice = tensor.extract_slice %cst[%arg1, 0] [1, 1024] [1, 1] : tensor<4x1024xf32> to tensor<1024xf32>
-      %pt = lwe.rlwe_encode %extracted_slice {encoding = #inverse_canonical_encoding, ring = #ring_f64_1_x1024} : tensor<1024xf32> -> !pt
+      %pt = lwe.rlwe_encode %extracted_slice <encoding = #inverse_canonical_encoding, ring = #ring_f64_1_x1024> : tensor<1024xf32> -> !pt
       %inserted = tensor.insert %pt into %arg2[%arg1] : tensor<4x!pt>
       affine.yield %inserted : tensor<4x!pt>
     }

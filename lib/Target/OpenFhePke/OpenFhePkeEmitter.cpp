@@ -235,18 +235,12 @@ LogicalResult OpenFhePkeEmitter::translate(Operation& op) {
 }
 
 LogicalResult OpenFhePkeEmitter::printOperation(ModuleOp moduleOp) {
-  OpenfheScheme scheme;
-  if (moduleIsBGV(moduleOp)) {
-    scheme = OpenfheScheme::BGV;
-  } else if (moduleIsBFV(moduleOp)) {
-    scheme = OpenfheScheme::BFV;
-  } else if (moduleIsCKKS(moduleOp)) {
-    scheme = OpenfheScheme::CKKS;
-  } else {
-    return emitError(moduleOp.getLoc(), "Missing scheme attribute on module");
+  auto scheme = getModuleScheme(moduleOp);
+  if (failed(scheme)) {
+    return failure();
   }
 
-  os << getModulePrelude(scheme, importType_) << "\n";
+  os << getModulePrelude(scheme.value(), importType_) << "\n";
 
   for (Operation& op : moduleOp) {
     if (failed(translate(op))) {
@@ -387,7 +381,7 @@ LogicalResult OpenFhePkeEmitter::printOperation(affine::AffineForOp op) {
     return emitError(op.getLoc(), "Only constant bounds are supported");
   }
 
-  for (auto i = 0; i < op.getNumRegionIterArgs(); ++i) {
+  for (unsigned i = 0; i < op.getNumRegionIterArgs(); ++i) {
     // Assign the loop's results to use as initial iter args. We must use
     // non-const types so that the loop body can modify them.
     Value result = op.getResults()[i];
@@ -443,7 +437,7 @@ LogicalResult OpenFhePkeEmitter::printOperation(affine::AffineYieldOp op) {
   // necessary in such cases as the iter_arg being the result of inserting
   // a value into an empty tensor (defined outside the loop) which is then
   // passed as an iter_arg.
-  for (auto i = 0; i < op.getNumOperands(); ++i) {
+  for (unsigned i = 0; i < op.getNumOperands(); ++i) {
     affine::AffineForOp loop = op->getParentOfType<affine::AffineForOp>();
     Value operand = op->getOperand(i);
     Value iterArg = loop.getRegionIterArgs()[i];
@@ -468,7 +462,7 @@ LogicalResult OpenFhePkeEmitter::printOperation(cf::AssertOp op) {
 }
 
 LogicalResult OpenFhePkeEmitter::printOperation(scf::IfOp op) {
-  for (auto i = 0; i < op.getNumResults(); ++i) {
+  for (unsigned i = 0; i < op.getNumResults(); ++i) {
     Value result = op.getResults()[i];
     if (!isa<ShapedType>(result.getType())) {
       if (failed(emitType(result.getType(), op.getLoc(),
@@ -506,7 +500,7 @@ LogicalResult OpenFhePkeEmitter::printOperation(scf::IfOp op) {
 
   // Map ShapedType results at the end, after they have been translated and got
   // their final names
-  for (auto i = 0; i < op.getNumResults(); ++i) {
+  for (unsigned i = 0; i < op.getNumResults(); ++i) {
     Value result = op.getResults()[i];
     if (isa<ShapedType>(result.getType())) {
       Value thenYieldedValue = op.thenYield().getOperands()[i];
@@ -520,7 +514,7 @@ LogicalResult OpenFhePkeEmitter::printOperation(scf::IfOp op) {
 }
 
 LogicalResult OpenFhePkeEmitter::printOperation(scf::ForOp op) {
-  for (auto i = 0; i < op.getNumRegionIterArgs(); ++i) {
+  for (unsigned i = 0; i < op.getNumRegionIterArgs(); ++i) {
     // Assign the loop's results to use as initial iter args. We must use
     // non-const types so that the loop body can modify them.
     Value result = op.getResults()[i];
@@ -631,7 +625,7 @@ LogicalResult OpenFhePkeEmitter::printOperation(scf::InParallelOp op) {
 LogicalResult OpenFhePkeEmitter::printOperation(scf::YieldOp op) {
   // Assume all yielded loop values have already been assigned.
   if (auto ifOp = dyn_cast<scf::IfOp>(op->getParentOp())) {
-    for (auto i = 0; i < op.getNumOperands(); ++i) {
+    for (unsigned i = 0; i < op.getNumOperands(); ++i) {
       Value operand = op.getOperands()[i];
       Value result = ifOp.getResults()[i];
       if (!isa<ShapedType>(result.getType())) {
@@ -1457,7 +1451,7 @@ LogicalResult OpenFhePkeEmitter::printOperation(tensor::ExtractSliceOp op) {
   }
 
   auto ofValueToString = [&](OpFoldResult ofr) -> std::string {
-    if (auto intAttr = ofr.dyn_cast<Attribute>()) {
+    if (auto intAttr = llvm::dyn_cast<Attribute>(ofr)) {
       return std::to_string(
           cast<IntegerAttr>(intAttr).getValue().getSExtValue());
     }
@@ -1535,7 +1529,7 @@ LogicalResult OpenFhePkeEmitter::printOperation(tensor::InsertSliceOp op) {
   }
 
   auto ofValueToString = [&](OpFoldResult ofr) -> std::string {
-    if (auto intAttr = ofr.dyn_cast<Attribute>()) {
+    if (auto intAttr = llvm::dyn_cast<Attribute>(ofr)) {
       return std::to_string(
           cast<IntegerAttr>(intAttr).getValue().getSExtValue());
     }
@@ -1550,7 +1544,7 @@ LogicalResult OpenFhePkeEmitter::printOperation(tensor::InsertSliceOp op) {
 
   bool isStridesAllOne = true;
   for (auto stride : strides) {
-    if (auto intAttr = stride.dyn_cast<Attribute>()) {
+    if (auto intAttr = llvm::dyn_cast_if_present<Attribute>(stride)) {
       if (cast<IntegerAttr>(intAttr).getValue().getSExtValue() != 1) {
         isStridesAllOne = false;
         break;
@@ -1576,7 +1570,7 @@ LogicalResult OpenFhePkeEmitter::printOperation(tensor::InsertSliceOp op) {
   // Loop nest to copy the right values
   SmallVector<std::string> sourceIndexNames;
   SmallVector<std::string> destIndexNames;
-  for (int nestLevel = 0; nestLevel < offsets.size(); nestLevel++) {
+  for (size_t nestLevel = 0; nestLevel < offsets.size(); nestLevel++) {
     std::string sourceIndexName = sourceName + "_" + std::to_string(nestLevel);
     std::string destIndexName = destName + "_" + std::to_string(nestLevel);
     sourceIndexNames.push_back(sourceIndexName);
@@ -1698,8 +1692,12 @@ LogicalResult OpenFhePkeEmitter::printOperation(tensor::SplatOp op) {
 LogicalResult OpenFhePkeEmitter::printOperation(tensor::FromElementsOp op) {
   // std::vector<CiphertextType> result = {input[0], ..., input[n]};
   auto result = op.getResult();
-  if (result.getType().getRank() != 1) {
-    return failure();
+  // Only rank-0 and rank-1 tensor construction is currently supported.
+  // TODO(#1703): Support higher-rank tensors.
+  if (result.getType().getRank() > 1) {
+    return op.emitOpError()
+           << "expected a rank-0 or rank-1 tensor, but got rank "
+           << result.getType().getRank();
   }
   os << "const ";
   if (failed(emitTypedAssignPrefix(result, op->getLoc()))) {
@@ -1713,6 +1711,8 @@ LogicalResult OpenFhePkeEmitter::printOperation(tensor::FromElementsOp op) {
 
 LogicalResult OpenFhePkeEmitter::printOperation(
     ::mlir::heir::preprocessing::LoadResourceOp op) {
+  if (op.getDirectory())
+    return op.emitOpError("resource directories are not supported by OpenFHE");
   Value resource = op.getLoadedResource();
   Type type = resource.getType();
 

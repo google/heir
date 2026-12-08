@@ -20,18 +20,38 @@ namespace lwe {
 
 int64_t getScalingFactorFromEncodingAttr(Attribute encoding);
 
-PlaintextSpaceAttr inferMulOpPlaintextSpaceAttr(MLIRContext* ctx,
-                                                PlaintextSpaceAttr x,
-                                                PlaintextSpaceAttr y);
+// Infers the result encoding for a multiplication of two operands with
+// encodings `x` and `y`. For InverseCanonicalEncodingAttr, log-scales add
+// (propagating -1). All other encodings return `x` unchanged.
+Attribute inferMulOpEncoding(Attribute x, Attribute y);
 
-PlaintextSpaceAttr inferModulusSwitchOrRescaleOpPlaintextSpaceAttr(
-    MLIRContext* ctx, PlaintextSpaceAttr x, APInt dividedModulus);
+// Infers the result encoding for a modulus switch or rescale of an operand
+// with encoding `x` dividing out `dividedModulus`. For
+// InverseCanonicalEncodingAttr, subtracts round(log2(dividedModulus)) unless
+// scale is 0 or -1. All other encodings return `x` unchanged.
+Attribute inferModulusSwitchOrRescaleOpEncoding(Attribute x,
+                                                const APInt& dividedModulus);
+
+// Returns true if encodings `a` and `b` are compatible: both FullCRT (ignoring
+// scale), both ConstantCoefficient with equal scaling_factor and equal-or-unset
+// (0) plaintext_bits, or `a == b`.
+bool areEncodingsCompatible(Attribute a, Attribute b);
 
 Attribute getEncodingAttrWithNewScalingFactor(Attribute encoding,
                                               int64_t newScale);
 
 polynomial::RingAttr getRlweRNSRingWithLevel(polynomial::RingAttr ringAttr,
                                              int level);
+
+polynomial::RingAttr getRlweRNSRingWithLevel(polynomial::RingAttr ringAttr,
+                                             ArrayRef<int32_t> moduliPerLevel,
+                                             int level);
+
+// Returns an RLWE RNS ring given the specified prime moduli and minimum slot
+// count (used as degree for X^N + 1 polynomial modulus).
+FailureOr<polynomial::RingAttr> getRlweRNSRing(MLIRContext* ctx,
+                                               ArrayRef<int64_t> primes,
+                                               int minSlotCount);
 
 // Get the ring attribute corresponding to the current level of the given
 // modulus chain.

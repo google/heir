@@ -2,9 +2,12 @@
 #define LIB_DIALECT_SECRET_CONVERSIONS_PATTERNS_H_
 
 #include "lib/Dialect/Debug/IR/DebugOps.h"
+#include "lib/Dialect/LWE/IR/LWEAttributes.h"
+#include "lib/Dialect/Mgmt/IR/MgmtAttributes.h"
 #include "lib/Dialect/Mgmt/IR/MgmtOps.h"
 #include "lib/Dialect/Polynomial/IR/PolynomialAttributes.h"
 #include "lib/Dialect/Secret/IR/SecretOps.h"
+#include "lib/Dialect/Secret/IR/SecretTypes.h"
 #include "lib/Utils/ContextAwareConversionUtils.h"
 #include "lib/Utils/ContextAwareDialectConversion.h"
 #include "lib/Utils/ContextAwareTypeConversion.h"
@@ -27,11 +30,11 @@ namespace heir {
 // TODO(#1875): support trivial encryptions
 struct ConvertClientConceal
     : public ContextAwareOpConversionPattern<secret::ConcealOp> {
-  ConvertClientConceal(const ContextAwareTypeConverter& typeConverter,
+  ConvertClientConceal(const RlweTypeConverterBase& converter,
                        mlir::MLIRContext* context, bool usePublicKey,
                        polynomial::RingAttr ring)
-      : ContextAwareOpConversionPattern<secret::ConcealOp>(typeConverter,
-                                                           context),
+      : ContextAwareOpConversionPattern<secret::ConcealOp>(converter, context),
+        rlweTypeConverter(converter),
         usePublicKey(usePublicKey),
         ring(ring) {}
 
@@ -44,6 +47,7 @@ struct ConvertClientConceal
       secret::ConcealOp op, OpAdaptor adaptor,
       ContextAwareConversionPatternRewriter& rewriter) const;
 
+  const RlweTypeConverterBase& rlweTypeConverter;
   bool usePublicKey;
   polynomial::RingAttr ring;
 };
@@ -53,10 +57,10 @@ struct ConvertClientConceal
 // material args.
 struct ConvertClientReveal
     : public ContextAwareOpConversionPattern<secret::RevealOp> {
-  ConvertClientReveal(const ContextAwareTypeConverter& typeConverter,
+  ConvertClientReveal(const RlweTypeConverterBase& converter,
                       mlir::MLIRContext* context, polynomial::RingAttr ring)
-      : ContextAwareOpConversionPattern<secret::RevealOp>(typeConverter,
-                                                          context),
+      : ContextAwareOpConversionPattern<secret::RevealOp>(converter, context),
+        rlweTypeConverter(converter),
         ring(ring) {}
 
   LogicalResult matchAndRewrite(
@@ -64,6 +68,7 @@ struct ConvertClientReveal
       ContextAwareConversionPatternRewriter& rewriter) const override;
 
  private:
+  const RlweTypeConverterBase& rlweTypeConverter;
   polynomial::RingAttr ring;
 };
 
@@ -102,6 +107,25 @@ struct ConvertEmpty : public ContextAwareOpConversionPattern<mgmt::InitOp> {
   LogicalResult matchAndRewrite(
       mgmt::InitOp op, OpAdaptor adaptor,
       ContextAwareConversionPatternRewriter& rewriter) const override;
+};
+
+// Common type converter base for converting Secret types to RLWE schemes
+// (such as BGV and CKKS).
+class SecretToRlweTypeConverter : public RlweTypeConverterBase {
+ public:
+  SecretToRlweTypeConverter(MLIRContext* ctx, polynomial::RingAttr rlweRing,
+                            SmallVector<int32_t> moduliPerLevel = {});
+  virtual ~SecretToRlweTypeConverter() = default;
+
+  virtual Type convertSecretTypeWithMgmtAttr(secret::SecretType type,
+                                             mgmt::MgmtAttr mgmtAttr) const;
+
+ protected:
+  virtual Attribute getEncodingAttr(MLIRContext* ctx, int64_t scale) const = 0;
+  virtual lwe::LweEncryptionType getEncryptionType() const = 0;
+
+  polynomial::RingAttr ring;
+  SmallVector<int32_t> moduliPerLevel;
 };
 
 // Set up the common conversion patterns and target rules for all

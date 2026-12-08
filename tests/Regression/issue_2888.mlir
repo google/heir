@@ -10,7 +10,7 @@
 
 !poly_ty = !polynomial.polynomial<ring=<coefficientType=f64>>
 func.func @monomial_nan_direct(%x: f64 {secret.secret}) -> f64 {
-  // expected-error@+1 {{non-finite}}
+  // expected-error@+1 @times(2) {{non-finite}}
   %0 = polynomial.eval #polynomial.typed_float_polynomial<
       0x7FF8000000000000
       + 0x7FF8000000000000 x
@@ -36,12 +36,5 @@ func.func @chebyshev_nan_direct(%x: f64 {secret.secret}) -> f64 {
 func.func @sqrt_on_negative_domain(%x: f32 {secret.secret}) -> f32 {
   // expected-error@+1 {{non-finite}}
   %0 = math.sqrt %x {domain_lower = -1.0 : f64, domain_upper = 1.0 : f64} : f32
-  return %0 : f32
-}
-
-// -----
-func.func @sqrt_on_positive_domain(%x: f32 {secret.secret}) -> f32 {
-  // CHECK-NOT: math.sqrt
-  %0 = math.sqrt %x {domain_lower = 0.25 : f64, domain_upper = 4.0 : f64} : f32
   return %0 : f32
 }

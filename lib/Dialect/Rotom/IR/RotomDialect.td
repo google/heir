@@ -13,6 +13,8 @@ def Rotom_Dialect : Dialect {
   let cppNamespace = "::mlir::heir::rotom";
 
   let useDefaultAttributePrinterParser = 1;
+  let useDefaultOperationRegistration = 0;
+  let hasInitializer = 1;
 }
 
 #endif  // LIB_DIALECT_ROTOM_IR_ROTOMDIALECT_TD_

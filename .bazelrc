@@ -56,7 +56,7 @@ common:ci --build_metadata=VISIBILITY=PUBLIC
 
 # Only show warnings for targets defined in HEIR code.
 # Warnings for external repos and generated code is (mostly) hidden; see #2616
-build --output_filter="^//(benchmark|frontend|lib|tests|tools)/"
+build --output_filter="^//(benchmark|lib|python|tests|tools)/"
 
 # use lld for faster linking
 build:linux --linkopt="-fuse-ld=lld"
@@ -80,15 +80,11 @@ build:cheddar --@rules_cuda//cuda:copts=-DSPDLOG_FMT_EXTERNAL
 build:cheddar --@rules_cuda//cuda:archs=sm_60,sm_61,sm_70,sm_75,sm_80,sm_86,sm_89,sm_90
 
 # macos specific options
-# openmp is not supported in apple clang
-build:macos --@openfhe//:enable_openmp=False
 build:macos --no@fuzztest//fuzztest:use_riegeli
 
 # MacOS arm64 config
 build:macos_arm64 --cpu=darwin_arm64
 build:macos_arm64 --macos_minimum_os=11.0
-# openmp is not supported in apple clang
-build:macos_arm64 --@openfhe//:enable_openmp=False
 
 # run with --config=asan to enable
 build:asan --strip=never

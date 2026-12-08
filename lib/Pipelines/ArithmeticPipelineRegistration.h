@@ -73,6 +73,12 @@ struct MlirToRLWEPipelineOptions : public LoopOptions {
       *this, "scaling-mod-bits",
       llvm::cl::desc("The number of bits in the scaling modulus for CKKS"),
       llvm::cl::init(45)};
+  PassOptions::Option<std::string> parameterFile{
+      *this, "parameter-file",
+      llvm::cl::desc(
+          "Path to a YAML or JSON file containing static CKKS scheme "
+          "parameters"),
+      llvm::cl::init("")};
   PassOptions::Option<int> bfvModBits{
       *this, "bfv-mod-bits",
       llvm::cl::desc("The number of bits for all moduli for B/FV"),
@@ -257,6 +263,9 @@ BackendPipelineBuilder toLattigoPipelineBuilder();
 // A subpipeline that preprocesses linalg ops to make them more suitable for
 // FHE.
 void linalgPreprocessingBuilder(OpPassManager& manager);
+
+// Lowers CKKS to the polynomial arithmetic
+void ckksToPolynomialPipelineBuilder(OpPassManager& pm);
 
 void torchLinalgToCkksBuilder(OpPassManager& manager,
                               const MlirToRLWEPipelineOptions& options);

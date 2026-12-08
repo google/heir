@@ -115,6 +115,7 @@ cc_library(
         ":Utils",
         "@heir//lib/Dialect/LWE/IR:Dialect",
         "@heir//lib/Dialect/Mgmt/IR:Dialect",
+        "@heir//lib/Dialect/Polynomial/IR:Dialect",
         "@heir//lib/Dialect/Secret/IR:Dialect",
         "@heir//lib/Dialect/TensorExt/IR:Dialect",
         "@llvm-project//llvm:Support",
@@ -248,6 +249,15 @@ cc_library(
         "@llvm-project//mlir:IR",
         "@llvm-project//mlir:Support",
         "@llvm-project//mlir:TensorDialect",
+    ],
+)
+
+cc_test(
+    name = "TransformUtilsTest",
+    srcs = ["TransformUtilsTest.cpp"],
+    deps = [
+        ":TransformUtils",
+        "@googletest//:gtest_main",
     ],
 )
 

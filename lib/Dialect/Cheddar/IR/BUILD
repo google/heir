@@ -12,9 +12,11 @@ package(
 cc_library(
     name = "Dialect",
     srcs = [
+        "CheddarAttributes.cpp",
         "CheddarDialect.cpp",
     ],
     hdrs = [
+        "CheddarAttributes.h",
         "CheddarDialect.h",
         "CheddarOps.h",
         "CheddarTypes.h",
@@ -22,14 +24,17 @@ cc_library(
     deps = [
         ":CheddarOps",
         ":CheddarTypes",
+        ":attributes_inc_gen",
         ":dialect_inc_gen",
         ":ops_inc_gen",
         ":types_inc_gen",
         "@heir//lib/Dialect:HEIRInterfaces",
+        "@heir//lib/Utils/Bufferization:DpsOpUtils",
         "@llvm-project//llvm:Support",
         "@llvm-project//mlir:DestinationStyleOpInterface",
         "@llvm-project//mlir:IR",
         "@llvm-project//mlir:InferTypeOpInterface",
+        "@llvm-project//mlir:Support",
     ],
 )
 
@@ -68,6 +73,7 @@ cc_library(
         "@heir//lib/Dialect:HEIRInterfaces",
         "@heir//lib/Utils",
         "@heir//lib/Utils:RotationUtils",
+        "@heir//lib/Utils/Bufferization:DpsOpUtils",
         "@llvm-project//mlir:DestinationStyleOpInterface",
         "@llvm-project//mlir:IR",
         "@llvm-project//mlir:InferTypeOpInterface",
@@ -78,6 +84,7 @@ cc_library(
 td_library(
     name = "td_files",
     srcs = [
+        "CheddarAttributes.td",
         "CheddarDialect.td",
         "CheddarOps.td",
         "CheddarTypes.td",
@@ -86,6 +93,7 @@ td_library(
     includes = ["../../../.."],
     deps = [
         "@heir//lib/Dialect:td_files",
+        "@heir//lib/Utils/Bufferization:dps_op_utils_td_files",
         "@llvm-project//mlir:BuiltinDialectTdFiles",
         "@llvm-project//mlir:DestinationStyleOpInterfaceTdFiles",
         "@llvm-project//mlir:InferTypeOpInterfaceTdFiles",
@@ -98,6 +106,16 @@ add_heir_dialect_library(
     dialect = "Cheddar",
     kind = "dialect",
     td_file = "CheddarDialect.td",
+    deps = [
+        ":td_files",
+    ],
+)
+
+add_heir_dialect_library(
+    name = "attributes_inc_gen",
+    dialect = "Cheddar",
+    kind = "attribute",
+    td_file = "CheddarAttributes.td",
     deps = [
         ":td_files",
     ],

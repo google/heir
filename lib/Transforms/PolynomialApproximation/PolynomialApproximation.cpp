@@ -12,7 +12,12 @@
 #include "lib/Dialect/Polynomial/IR/PolynomialAttributes.h"
 #include "lib/Dialect/Polynomial/IR/PolynomialOps.h"
 #include "lib/Dialect/Polynomial/IR/PolynomialTypes.h"
+#include "lib/Kernel/AbstractValue.h"
+#include "lib/Kernel/ArithmeticDag.h"
+#include "lib/Kernel/IRMaterializingVisitor.h"
+#include "lib/Kernel/Utils.h"
 #include "lib/Utils/Approximation/CaratheodoryFejer.h"
+#include "lib/Utils/Polynomial/GoldschmidtLoop.h"
 #include "lib/Utils/Polynomial/Polynomial.h"
 #include "lib/Utils/Utils.h"
 #include "llvm/include/llvm/ADT/APFloat.h"              // from @llvm-project
@@ -20,18 +25,23 @@
 #include "llvm/include/llvm/Support/Debug.h"            // from @llvm-project
 #include "mlir/include/mlir/Analysis/DataFlow/Utils.h"  // from @llvm-project
 #include "mlir/include/mlir/Dialect/Arith/IR/Arith.h"   // from @llvm-project
-#include "mlir/include/mlir/Dialect/Math/IR/Math.h"     // from @llvm-project
-#include "mlir/include/mlir/IR/Builders.h"              // from @llvm-project
+#include "mlir/include/mlir/Dialect/Linalg/IR/LinalgInterfaces.h"  // from @llvm-project
+#include "mlir/include/mlir/Dialect/Math/IR/Math.h"  // from @llvm-project
+#include "mlir/include/mlir/Dialect/SCF/IR/SCF.h"    // from @llvm-project
+#include "mlir/include/mlir/IR/Builders.h"           // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinAttributeInterfaces.h"  // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinAttributes.h"      // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinTypeInterfaces.h"  // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinTypes.h"           // from @llvm-project
+#include "mlir/include/mlir/IR/Dominance.h"              // from @llvm-project
+#include "mlir/include/mlir/IR/ImplicitLocOpBuilder.h"   // from @llvm-project
 #include "mlir/include/mlir/IR/MLIRContext.h"            // from @llvm-project
 #include "mlir/include/mlir/IR/Matchers.h"               // from @llvm-project
 #include "mlir/include/mlir/IR/PatternMatch.h"           // from @llvm-project
 #include "mlir/include/mlir/IR/Types.h"                  // from @llvm-project
 #include "mlir/include/mlir/IR/Value.h"                  // from @llvm-project
 #include "mlir/include/mlir/Support/LLVM.h"              // from @llvm-project
+#include "mlir/include/mlir/Transforms/CSE.h"            // from @llvm-project
 #include "mlir/include/mlir/Transforms/GreedyPatternRewriteDriver.h"  // from @llvm-project
 
 // IWYU pragma: begin_keep
@@ -536,6 +546,111 @@ struct ExpOpTaylorApproximation : public OpRewritePattern<math::ExpOp> {
   int64_t defaultK;
 };
 
+// Approximate `1/x` on `[a, b]` for `0 < a < b ` using Chebyshev and
+// Goldschmidt approximations. We use k total levels: floor[k/2] levels for
+// Chebyshev and the rest (minus 1 for setup) for Goldschmidt. We use "levels"
+// attribute (default 7). Rewrites arith.divf %one, %x where %x is secret.
+struct GoldschmidtApproximation : public OpRewritePattern<arith::DivFOp> {
+  GoldschmidtApproximation(MLIRContext* context, DataFlowSolver* solver,
+                           int64_t defaultK = 7)
+      : OpRewritePattern<arith::DivFOp>(context, /*benefit=*/2),
+        solver(solver),
+        defaultK(defaultK) {}
+
+  LogicalResult matchAndRewrite(arith::DivFOp op,
+                                PatternRewriter& rewriter) const override {
+    Location loc = op.getLoc();
+
+    Value x = op.getRhs();
+    Type type = x.getType();
+    if (!mlir::heir::isSecret(x, solver)) {
+      return rewriter.notifyMatchFailure(op, "operand is not secret");
+    }
+    if (!(matchPattern(op.getLhs(), m_OneFloat()))) {
+      return rewriter.notifyMatchFailure(op, "numerator is not constant 1");
+    }
+    int64_t k = defaultK;
+    if (op->hasAttr("levels")) {
+      IntegerAttr levelsAttribute =
+          dyn_cast<IntegerAttr>(op->getAttr("levels"));
+      if (levelsAttribute && levelsAttribute.getInt()) {
+        k = static_cast<int64_t>(levelsAttribute.getInt());
+      }
+    }
+
+    double validLower = 0.0;
+
+    double domainLower = kDefaultPositiveRangeLower;
+    double domainUpper = kDefaultPositiveRangeUpper;
+
+    if (k < 3) {
+      return op.emitOpError("Must allocate at least 3 levels");
+    }
+    if (op->hasAttr("domain_lower")) {
+      FloatAttr lowerAttr = dyn_cast<FloatAttr>(op->getAttr("domain_lower"));
+      if (!lowerAttr)
+        return op.emitOpError(
+            "domain_lower must be a floating-point attribute");
+      domainLower = lowerAttr.getValueAsDouble();
+    }
+    if (op->hasAttr("domain_upper")) {
+      FloatAttr upperAttr = dyn_cast<FloatAttr>(op->getAttr("domain_upper"));
+      if (!upperAttr)
+        return op.emitOpError(
+            "domain_upper must be a floating-point attribute");
+      domainUpper = upperAttr.getValueAsDouble();
+    }
+    if (!(domainLower < domainUpper))
+      return op.emitOpError(
+          "domain_lower must be strictly less than domain_upper");
+    if (domainLower <= validLower) {
+      return op.emitOpError("domain_lower must be strictly greater than 0");
+    }
+
+    polynomial::GoldschmidtLevelSplit split =
+        polynomial::splitGoldschmidtLevels(k);
+    polynomial::ChebyshevPolynomial poly =
+        polynomial::goldschmidtInitialApproximation(domainLower, domainUpper,
+                                                    split.chebyshevDegree);
+    if (failed(checkApproximationFinite(op, poly))) return failure();
+
+    MLIRContext* ctx = rewriter.getContext();
+    PolynomialType polyType =
+        PolynomialType::get(ctx, RingAttr::get(Float64Type::get(ctx)));
+    TypedChebyshevPolynomialAttr polyAttr =
+        TypedChebyshevPolynomialAttr::get(polyType, poly);
+    auto eval = EvalOp::create(rewriter, loc, polyAttr, x);
+    eval->setAttr("domain_lower", rewriter.getF64FloatAttr(domainLower));
+    eval->setAttr("domain_upper", rewriter.getF64FloatAttr(domainUpper));
+
+    // Build the Goldschmidt loop as an ArithmeticDag
+    using NodeTy = kernel::ArithmeticDagNode<kernel::SSAValue>;
+    auto xNode = NodeTy::leaf(kernel::SSAValue(x));
+    auto y0Node = NodeTy::leaf(kernel::SSAValue(eval.getResult()));
+    // Unroll the iterations: layout propagation supports loops, but this
+    // loop has a loop-carried secret, and each iteration consumes a level, so
+    // secret-insert-mgmt would bootstrap the loop-carried values every
+    // iteration to make them level-invariant. Generally the goldschmidt loop
+    // is short, so we can hard-unroll it without worrying too much. Otherwise
+    // we would want to add additional smarts to the partial-loop-unrolling
+    // analysis in the Halo passes.
+    auto resultNode = polynomial::goldschmidtLoop<kernel::SSAValue>(
+        xNode, y0Node, split.numIterations, kernel::mlirTypeToDagType(type),
+        /*unroll=*/true);
+
+    ImplicitLocOpBuilder b(loc, rewriter);
+    kernel::IRMaterializingVisitor visitor(type);
+    Value result = visitor.process(resultNode, b)[0];
+
+    rewriter.replaceOp(op, result);
+    return success();
+  }
+
+ private:
+  DataFlowSolver* solver;
+  int64_t defaultK;
+};
+
 // Minimax composite-sign coefficients (Chebyshev basis on [-1, 1]) for the
 // degree schedule [15, 15, 27].
 constexpr double kCompositeSignPoly0[] = {
@@ -677,12 +792,178 @@ struct SquareAndMultiplyForPowOp : public OpRewritePattern<math::FPowIOp> {
   }
 };
 
+// Rewrites max(a, b) to a + max(b - a, 0) and min(a, b) to a - max(a - b, 0)
+// when an operand is secret and neither is a scalar or splat constant, so that
+// the ReLU approximations apply. Cleartext max/min keep their exact semantics.
+// Ops in a linalg body are left alone: there they may combine a reduction.
+template <typename OpTy, bool isMax>
+struct DecomposeBinaryMinMax : public OpRewritePattern<OpTy> {
+  DecomposeBinaryMinMax(MLIRContext* context, DataFlowSolver* solver)
+      : OpRewritePattern<OpTy>(context), solver(solver) {}
+
+  LogicalResult matchAndRewrite(OpTy op,
+                                PatternRewriter& rewriter) const override {
+    if (op->template getParentOfType<linalg::LinalgOp>()) return failure();
+    Value a = op.getLhs(), b = op.getRhs();
+    if (llvm::none_of(
+            op->getOperands(),
+            [&](Value v) { return mlir::heir::isSecret(v, solver); }) ||
+        succeeded(getSingleValueOrSplat(a)) ||
+        succeeded(getSingleValueOrSplat(b)))
+      return failure();
+    Location loc = op.getLoc();
+    Value zero = arith::ConstantOp::create(rewriter, loc,
+                                           rewriter.getZeroAttr(op.getType()));
+    Value diff = isMax ? arith::SubFOp::create(rewriter, loc, b, a)
+                       : arith::SubFOp::create(rewriter, loc, a, b);
+    Value relu = arith::MaximumFOp::create(rewriter, loc, diff, zero);
+    if constexpr (isMax) {
+      rewriter.replaceOpWithNewOp<arith::AddFOp>(op, a, relu);
+    } else {
+      rewriter.replaceOpWithNewOp<arith::SubFOp>(op, a, relu);
+    }
+    return success();
+  }
+
+ private:
+  DataFlowSolver* solver;
+};
+
+// Rewrites a / b to a * (1 / b) when the divisor b is secret and a is not the
+// constant 1, so that GoldschmidtApproximation applies to the reciprocal. The
+// approximation attributes (`levels`, `domain_lower`, `domain_upper`) describe
+// the divisor, so they move to the new reciprocal. Ops in a linalg body are
+// left alone, as in DecomposeBinaryMinMax.
+struct DecomposeSecretDivision : public OpRewritePattern<arith::DivFOp> {
+  DecomposeSecretDivision(MLIRContext* context, DataFlowSolver* solver)
+      : OpRewritePattern<arith::DivFOp>(context), solver(solver) {}
+
+  LogicalResult matchAndRewrite(arith::DivFOp op,
+                                PatternRewriter& rewriter) const override {
+    if (op->getParentOfType<linalg::LinalgOp>()) return failure();
+    if (!mlir::heir::isSecret(op.getRhs(), solver))
+      return rewriter.notifyMatchFailure(op, "divisor is not secret");
+    if (matchPattern(op.getLhs(), m_OneFloat()))
+      return rewriter.notifyMatchFailure(op, "already a reciprocal");
+
+    Location loc = op.getLoc();
+    Value one = arith::ConstantOp::create(
+        rewriter, loc, cast<TypedAttr>(rewriter.getOneAttr(op.getType())));
+    auto reciprocal = arith::DivFOp::create(rewriter, loc, one, op.getRhs());
+    for (StringRef name : {"levels", "domain_lower", "domain_upper"}) {
+      if (Attribute attr = op->getAttr(name)) reciprocal->setAttr(name, attr);
+    }
+    rewriter.replaceOpWithNewOp<arith::MulFOp>(op, op.getLhs(), reciprocal);
+    return success();
+  }
+
+ private:
+  DataFlowSolver* solver;
+};
+
+// Rewrites min(x, 0) (or min(0, x)) to x - max(x, 0) when x is secret, so that:
+// 1. When both max(x, 0) and min(x, 0) appear (as in torch's ELU and
+//    LeakyReLU), CSE deduplicates the two ReLU approximations into one.
+// 2. ReluViaCompositeSign (--use-composite-relu) applies to min(x, 0) as well.
+// Cleartext min keeps its exact semantics, and ops in a linalg body are left
+// alone.
+template <typename OpTy>
+struct DecomposeMinWithZero : public OpRewritePattern<OpTy> {
+  DecomposeMinWithZero(MLIRContext* context, DataFlowSolver* solver)
+      : OpRewritePattern<OpTy>(context), solver(solver) {}
+
+  LogicalResult matchAndRewrite(OpTy op,
+                                PatternRewriter& rewriter) const override {
+    if (op->template getParentOfType<linalg::LinalgOp>()) return failure();
+    Value lhs = op.getLhs(), rhs = op.getRhs();
+    auto lhsConst = getSingleValueOrSplat(lhs);
+    auto rhsConst = getSingleValueOrSplat(rhs);
+    Value x, zero;
+    if (succeeded(rhsConst) && rhsConst->isZero()) {
+      x = lhs;
+      zero = rhs;
+    } else if (succeeded(lhsConst) && lhsConst->isZero()) {
+      x = rhs;
+      zero = lhs;
+    } else {
+      return failure();
+    }
+    if (!mlir::heir::isSecret(x, solver)) return failure();
+
+    Location loc = op.getLoc();
+    auto relu = arith::MaximumFOp::create(rewriter, loc, x, zero);
+    for (StringRef name : {"domain_lower", "domain_upper", "degree"}) {
+      if (Attribute attr = op->getAttr(name)) relu->setAttr(name, attr);
+    }
+    rewriter.replaceOpWithNewOp<arith::SubFOp>(op, x, relu);
+    return success();
+  }
+
+ private:
+  DataFlowSolver* solver;
+};
+
+// Rewrites a / p to a * (1 / p) when the dividend a is secret and the divisor
+// p is not, so that the division is a ciphertext-plaintext multiplication that
+// the rest of the pipeline (management, scale analysis, and lowering) handles
+// like any other. The reciprocal is cleartext, and folds away when p is a
+// constant (e.g., torch's GELU divides by sqrt(2)). Ops in a linalg body are
+// left alone, as in DecomposeBinaryMinMax.
+struct DividePlaintextAsMultiply : public OpRewritePattern<arith::DivFOp> {
+  DividePlaintextAsMultiply(MLIRContext* context, DataFlowSolver* solver)
+      : OpRewritePattern<arith::DivFOp>(context), solver(solver) {}
+
+  LogicalResult matchAndRewrite(arith::DivFOp op,
+                                PatternRewriter& rewriter) const override {
+    if (op->getParentOfType<linalg::LinalgOp>()) return failure();
+    if (!mlir::heir::isSecret(op.getLhs(), solver) ||
+        mlir::heir::isSecret(op.getRhs(), solver))
+      return rewriter.notifyMatchFailure(
+          op, "requires a secret dividend and a plaintext divisor");
+
+    Location loc = op.getLoc();
+    Value one = arith::ConstantOp::create(
+        rewriter, loc, cast<TypedAttr>(rewriter.getOneAttr(op.getType())));
+    Value reciprocal = arith::DivFOp::create(rewriter, loc, one, op.getRhs());
+    rewriter.replaceOpWithNewOp<arith::MulFOp>(op, op.getLhs(), reciprocal);
+    return success();
+  }
+
+ private:
+  DataFlowSolver* solver;
+};
+
 struct PolynomialApproximation
     : impl::PolynomialApproximationBase<PolynomialApproximation> {
   using PolynomialApproximationBase::PolynomialApproximationBase;
 
   void runOnOperation() override {
     MLIRContext* context = &getContext();
+
+    // Decompose max/min of secrets first: the analysis below must see the ops
+    // the decomposition creates.
+    {
+      DataFlowSolver solver;
+      dataflow::loadBaselineAnalyses(solver);
+      solver.load<SecretnessAnalysis>();
+      if (failed(solver.initializeAndRun(getOperation()))) {
+        getOperation()->emitOpError() << "Failed to run SecretnessAnalysis.\n";
+        return signalPassFailure();
+      }
+      RewritePatternSet decompositions(context);
+      decompositions.add<DecomposeBinaryMinMax<arith::MaximumFOp, true>,
+                         DecomposeBinaryMinMax<arith::MaxNumFOp, true>,
+                         DecomposeBinaryMinMax<arith::MinimumFOp, false>,
+                         DecomposeBinaryMinMax<arith::MinNumFOp, false>,
+                         DecomposeMinWithZero<arith::MinimumFOp>,
+                         DecomposeMinWithZero<arith::MinNumFOp>,
+                         DecomposeSecretDivision, DividePlaintextAsMultiply>(
+          context, &solver);
+      (void)applyPatternsGreedily(getOperation(), std::move(decompositions));
+      IRRewriter rewriter(context);
+      DominanceInfo domInfo(getOperation());
+      eliminateCommonSubExpressions(rewriter, domInfo, getOperation());
+    }
 
     DataFlowSolver solver;
     dataflow::loadBaselineAnalyses(solver);
@@ -699,6 +980,7 @@ struct PolynomialApproximation
     if (mathExpMethod == MathExpMethod::Taylor) {
       patterns.add<ExpOpTaylorApproximation>(context, &solver, /*k=*/7);
     }
+    patterns.add<GoldschmidtApproximation>(context, &solver);
     patterns.add<SquareAndMultiplyForPowOp>(context);
     if (useCompositeRelu) {
       patterns.add<ReluViaCompositeSign>(context, &solver);

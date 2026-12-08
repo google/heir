@@ -1,7 +1,9 @@
 #include "lib/Transforms/ConvertToCiphertextSemantics/ConvertToCiphertextSemantics.h"
 
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <numeric>
@@ -59,10 +61,11 @@
 #include "mlir/include/mlir/Dialect/Tensor/IR/Tensor.h"  // from @llvm-project
 #include "mlir/include/mlir/Dialect/Tensor/Transforms/Transforms.h"  // from @llvm-project
 #include "mlir/include/mlir/Dialect/Utils/StaticValueUtils.h"  // from @llvm-project
-#include "mlir/include/mlir/IR/AffineExpr.h"             // from @llvm-project
-#include "mlir/include/mlir/IR/AffineMap.h"              // from @llvm-project
-#include "mlir/include/mlir/IR/Attributes.h"             // from @llvm-project
-#include "mlir/include/mlir/IR/Builders.h"               // from @llvm-project
+#include "mlir/include/mlir/IR/AffineExpr.h"  // from @llvm-project
+#include "mlir/include/mlir/IR/AffineMap.h"   // from @llvm-project
+#include "mlir/include/mlir/IR/Attributes.h"  // from @llvm-project
+#include "mlir/include/mlir/IR/Builders.h"    // from @llvm-project
+#include "mlir/include/mlir/IR/BuiltinAttributeInterfaces.h"  // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinAttributes.h"      // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinOps.h"             // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinTypeInterfaces.h"  // from @llvm-project
@@ -86,11 +89,14 @@ namespace heir {
 namespace {
 using kernel::ArithmeticDagNode;
 using kernel::implementHaleviShoup;
+using kernel::implementSquatDiagonalFold;
 using kernel::IRMaterializingVisitor;
 using kernel::SSAValue;
 using ::mlir::heir::kernel::ArithmeticDagNode;
+using ::mlir::heir::kernel::implementBroadcastedReduce;
 using ::mlir::heir::kernel::implementHaleviShoup;
 using ::mlir::heir::kernel::implementRotateAndReduce;
+using ::mlir::heir::kernel::implementSquatDiagonalFold;
 using ::mlir::heir::kernel::IRMaterializingVisitor;
 using ::mlir::heir::kernel::SSAValue;
 using presburger::IntegerRelation;
@@ -297,7 +303,7 @@ struct ConvertFunc : public ContextAwareFuncConversion {
     // original type of the tensor was and how it was encoded.
     rewriter.modifyOpInPlace(op, [&] {
       setMaterializedAttr(op);
-      for (int i = 0; i < op.getNumArguments(); ++i) {
+      for (unsigned i = 0; i < op.getNumArguments(); ++i) {
         auto layoutAttr = op.getArgAttr(i, kLayoutAttrName);
         if (!layoutAttr || !isa<LayoutAttr, ArrayAttr>(layoutAttr)) {
           continue;
@@ -309,7 +315,7 @@ struct ConvertFunc : public ContextAwareFuncConversion {
                           layoutAttr));
       }
 
-      for (int i = 0; i < op.getNumResults(); ++i) {
+      for (unsigned i = 0; i < op.getNumResults(); ++i) {
         auto layoutAttr = op.getResultAttr(i, kLayoutAttrName);
         if (!layoutAttr || !isa<LayoutAttr, ArrayAttr>(layoutAttr)) {
           continue;
@@ -363,11 +369,11 @@ struct ConvertAnyAddingMaterializedAttr : public ConvertAnyContextAware<> {
 class ConvertAssignLayout
     : public ContextAwareOpConversionPattern<tensor_ext::AssignLayoutOp> {
  public:
-  ConvertAssignLayout(const ContextAwareTypeConverter& typeConverter,
+  ConvertAssignLayout(const ContextAwareTypeConverter& converter,
                       mlir::MLIRContext* context, int64_t minSlotCount,
                       CodegenStrategy strategy)
-      : ContextAwareOpConversionPattern<tensor_ext::AssignLayoutOp>(
-            typeConverter, context),
+      : ContextAwareOpConversionPattern<tensor_ext::AssignLayoutOp>(converter,
+                                                                    context),
         minSlotCount(minSlotCount),
         strategy(strategy) {}
 
@@ -583,8 +589,8 @@ class ConvertConvertLayout
 std::optional<int64_t> tryDetectPartialRotation(
     ::llvm::ArrayRef<int64_t> perm) {
   std::optional<int64_t> rotation = std::nullopt;
-  for (int64_t i = 0; i < perm.size(); ++i) {
-    int64_t input = i;
+  for (size_t i = 0; i < perm.size(); ++i) {
+    int64_t input = static_cast<int64_t>(i);
     int64_t output = perm[i];
     if (output == kUnset) continue;
     // We rotate left in this codebase, so invert normal output - input
@@ -608,9 +614,9 @@ void extendPermutationGreedily(::llvm::MutableArrayRef<int64_t> perm) {
   std::set<int64_t> unmappedOutputs(unmappedOutputsVector.begin(),
                                     unmappedOutputsVector.end());
 
-  for (int64_t i = 0; i < perm.size(); ++i) {
+  for (size_t i = 0; i < perm.size(); ++i) {
     if (perm[i] == kUnset) {
-      unmappedInputs.insert(i);
+      unmappedInputs.insert(static_cast<int64_t>(i));
     } else {
       unmappedOutputs.erase(perm[i]);
     }
@@ -640,10 +646,11 @@ void extendPartialPermutation(MutableArrayRef<int64_t> partialPermutation) {
   if (rotation.has_value()) {
     LLVM_DEBUG(llvm::dbgs() << "Detected partial rotation of offset "
                             << rotation.value() << "\n");
-    for (int64_t i = 0; i < partialPermutation.size(); ++i) {
+    const auto n = static_cast<int64_t>(partialPermutation.size());
+    for (int64_t i = 0; i < n; ++i) {
       if (partialPermutation[i] == kUnset) {
         int64_t target = i - rotation.value();
-        if (target < 0) target += partialPermutation.size();
+        if (target < 0) target += n;
         partialPermutation[i] = target;
       }
     }
@@ -772,6 +779,96 @@ class ConvertLinalgReduce : public ConversionBase<linalg::ReduceOp> {
 
     // Based on ImplementRotateAndReduce
     rotateAndReduceKernel(op, adaptor, rewriter, innerOp);
+    return success();
+  }
+};
+
+class ConvertBroadcastedReduce
+    : public ConversionBase<tensor_ext::BroadcastedReduceOp> {
+ public:
+  using ConversionBase<tensor_ext::BroadcastedReduceOp>::ConversionBase;
+
+  LogicalResult matchAndRewrite(
+      tensor_ext::BroadcastedReduceOp op, OpAdaptor adaptor,
+      ContextAwareConversionPatternRewriter& rewriter) const final {
+    Value input = op.getTensor();
+    auto inputType = cast<RankedTensorType>(input.getType());
+    auto shape = inputType.getShape();
+    int64_t rank = inputType.getRank();
+    int64_t dim = op.getDimension();
+
+    // Extract B (block size = size of dimension)
+    int64_t B = shape[dim];
+
+    // Extract period (stride = product of subsequent dimensions)
+    int64_t period = 1;
+    for (int64_t i = dim + 1; i < rank; ++i) {
+      period *= shape[i];
+    }
+
+    // Get N (ciphertext size) from type converter
+    const auto* converter =
+        static_cast<const LayoutMaterializationTypeConverter*>(
+            getTypeConverter());
+    int64_t N = converter->getCiphertextSize();
+
+    SSAValue vectorLeaf(adaptor.getTensor());
+    kernel::DagType dagType = kernel::mlirTypeToDagType(inputType);
+
+    auto vectorDag = kernel::ArithmeticDagNode<SSAValue>::leaf(vectorLeaf);
+
+    auto layoutAttr = cast<LayoutAttr>(op->getAttr(kLayoutAttrName));
+    auto convertedType = getTypeConverter()->convertType(inputType, layoutAttr);
+    auto convertedTensorType = cast<RankedTensorType>(convertedType);
+
+    std::optional<std::shared_ptr<kernel::ArithmeticDagNode<SSAValue>>>
+        cleanupMaskDag;
+    if (N > B * period) {
+      // Generate cleanup mask
+      Type elementType = convertedTensorType.getElementType();
+      int64_t numElements = convertedTensorType.getNumElements();
+      SmallVector<Attribute> maskValues;
+      maskValues.reserve(numElements);
+
+      for (int64_t i = 0; i < numElements; ++i) {
+        int64_t slot = i % N;
+        bool isOne = (slot % (B * period)) >= (B - 1) * period;
+        if (auto intType = dyn_cast<IntegerType>(elementType)) {
+          maskValues.push_back(
+              rewriter.getIntegerAttr(elementType, isOne ? 1 : 0));
+        } else if (auto floatType = dyn_cast<FloatType>(elementType)) {
+          maskValues.push_back(
+              rewriter.getFloatAttr(elementType, isOne ? 1.0 : 0.0));
+        } else {
+          return rewriter.notifyMatchFailure(op, "unsupported element type");
+        }
+      }
+
+      auto maskAttr = DenseElementsAttr::get(convertedTensorType, maskValues);
+      auto maskConst = arith::ConstantOp::create(rewriter, op.getLoc(),
+                                                 convertedTensorType, maskAttr);
+      cleanupMaskDag = kernel::ArithmeticDagNode<SSAValue>::leaf(
+          SSAValue(maskConst.getResult()));
+    }
+
+    std::string reduceOpName = "arith.addi";
+    if (op.getReduceOp().has_value()) {
+      reduceOpName = op.getReduceOp().value().str();
+      if (!StringRef(reduceOpName).starts_with("arith.")) {
+        reduceOpName = "arith." + reduceOpName;
+      }
+    }
+
+    auto implementedKernel = implementBroadcastedReduce(
+        vectorDag, cleanupMaskDag, period, B, N, dagType, reduceOpName,
+        /*unroll=*/true);
+
+    rewriter.setInsertionPointAfter(op);
+
+    Value finalOutput = materializeKernel(
+        rewriter, op.getLoc(), implementedKernel, convertedType, layoutAttr);
+
+    rewriter.replaceOp(op, finalOutput);
     return success();
   }
 };
@@ -963,6 +1060,11 @@ class ConvertLinalgTranspose
     return success();
   }
 };
+static Value emitCompactLinearTransform(
+    ContextAwareConversionPatternRewriter& rewriter, Location loc,
+    TypedValue<RankedTensorType> input, TypedValue<RankedTensorType> matrix,
+    ArrayRef<int64_t> matrixShape, Attribute layoutAttr,
+    const std::map<int, bool>& zeroDiagonals);
 
 struct ConvertLinalgMatvecLayout : public ConversionBase<linalg::MatvecOp> {
  public:
@@ -1007,6 +1109,20 @@ struct ConvertLinalgMatvecLayout : public ConversionBase<linalg::MatvecOp> {
     LLVM_DEBUG(llvm::dbgs()
                << "Got " << zeroDiagonals.size()
                << " zero diagonals for filter: " << matrix << "\n");
+
+    // Backends that evaluate a linear transform directly take the compact
+    // form, exactly as the convolution paths do.
+    auto target = getTargetConfig(op->getParentOfType<ModuleOp>());
+    Attribute resultLayout = op->getAttr(kLayoutAttrName);
+    if (resultLayout && succeeded(target) && target->hasKernelLinearTransform) {
+      Value compact = emitCompactLinearTransform(
+          rewriter, op.getLoc(), input, matrix,
+          cast<RankedTensorType>(op.getInputs()[0].getType()).getShape(),
+          resultLayout, zeroDiagonals);
+      addBiasAndReplace(rewriter, op, compact, adaptor.getOutputs()[0],
+                        resultLayout);
+      return;
+    }
 
     auto dagType = kernel::mlirTypeToDagType(input.getType());
     std::shared_ptr<ArithmeticDagNode<SSAValue>> implementedKernel =
@@ -1054,21 +1170,50 @@ struct ConvertLinalgMatvecLayout : public ConversionBase<linalg::MatvecOp> {
   bool unrollKernels;
 };
 
+// Returns a reader for the elements of a constant tensor, by flat row-major
+// index, or an empty function when the constant cannot be read.
+//
+// Supports both DenseElementsAttr and DenseF{32,64}ResourceElementsAttr.
+std::function<Attribute(int64_t)> constantElementReader(
+    ElementsAttr elementsAttr) {
+  if (auto valuesBegin = elementsAttr.try_value_begin<Attribute>()) {
+    return
+        [begin = *valuesBegin](int64_t i) -> Attribute { return *(begin + i); };
+  }
+  auto floatType = dyn_cast<FloatType>(elementsAttr.getElementType());
+  if (!floatType) return nullptr;
+  if (auto resource = dyn_cast<DenseF32ResourceElementsAttr>(elementsAttr)) {
+    if (auto data = resource.tryGetAsArrayRef()) {
+      return [data = *data, floatType](int64_t i) -> Attribute {
+        return FloatAttr::get(floatType, data[i]);
+      };
+    }
+  } else if (auto resource =
+                 dyn_cast<DenseF64ResourceElementsAttr>(elementsAttr)) {
+    if (auto data = resource.tryGetAsArrayRef()) {
+      return [data = *data, floatType](int64_t i) -> Attribute {
+        return FloatAttr::get(floatType, data[i]);
+      };
+    }
+  }
+  return nullptr;
+}
+
 struct PreserveLinalgMatvecAsLinearTransform
     : public ConversionBase<linalg::MatvecOp> {
  public:
   using ConversionBase<linalg::MatvecOp>::ConversionBase;
 
   PreserveLinalgMatvecAsLinearTransform(
-      const ContextAwareTypeConverter& typeConverter, MLIRContext* context)
-      : ConversionBase<linalg::MatvecOp>(typeConverter, context,
+      const ContextAwareTypeConverter& converter, MLIRContext* context)
+      : ConversionBase<linalg::MatvecOp>(converter, context,
                                          /*benefit=*/20) {}
 
   LogicalResult matchAndRewrite(
       linalg::MatvecOp op, OpAdaptor adaptor,
       ContextAwareConversionPatternRewriter& rewriter) const final {
     auto target = getTargetConfig(op->getParentOfType<ModuleOp>());
-    if (failed(target) || !target->has_kernel_linear_transform) {
+    if (failed(target) || !target->hasKernelLinearTransform) {
       return rewriter.notifyMatchFailure(op, "linear transform not enabled");
     }
 
@@ -1087,10 +1232,15 @@ struct PreserveLinalgMatvecAsLinearTransform
     if (!constantMatrixOp) {
       return rewriter.notifyMatchFailure(op, "matrix is not a constant");
     }
-    auto denseAttr = dyn_cast<DenseElementsAttr>(constantMatrixOp.getValue());
-    if (!denseAttr) {
+    auto elementsAttr = dyn_cast<ElementsAttr>(constantMatrixOp.getValue());
+    if (!elementsAttr) {
+      return rewriter.notifyMatchFailure(op, "matrix is not an ElementsAttr");
+    }
+    std::function<Attribute(int64_t)> readElement =
+        constantElementReader(elementsAttr);
+    if (!readElement) {
       return rewriter.notifyMatchFailure(op,
-                                         "matrix is not a DenseElementsAttr");
+                                         "matrix elements are not readable");
     }
 
     auto matrixType = cast<RankedTensorType>(matrix.getType());
@@ -1102,10 +1252,6 @@ struct PreserveLinalgMatvecAsLinearTransform
 
     int64_t numDiagonals = convertedMatrixType.getShape()[0];
     int64_t numCols = matrixType.getDimSize(1);
-    if (numDiagonals < numCols) {
-      return rewriter.notifyMatchFailure(
-          op, "requires post-processing (numDiagonals < numCols)");
-    }
 
     int64_t slots = convertedMatrixType.getShape()[1];
     auto elementType = matrixType.getElementType();
@@ -1123,7 +1269,7 @@ struct PreserveLinalgMatvecAsLinearTransform
       int64_t s = pointPair.second[1];
 
       int64_t flatIndex = row * numCols + col;
-      Attribute val = denseAttr.getValues<Attribute>()[flatIndex];
+      Attribute val = readElement(flatIndex);
       diagonalValues[d * slots + s] = val;
     }
 
@@ -1164,18 +1310,104 @@ struct PreserveLinalgMatvecAsLinearTransform
         getTypeConverter()->convertType(outputType, resultLayout.value());
 
     rewriter.setInsertionPointAfter(op);
+    auto diagonalsValue = arith::ConstantOp::create(
+        rewriter, op.getLoc(), cast<TypedAttr>(diagonalsAttr));
+    setMaterializedAttr(diagonalsValue);
     auto linearTransformOp = kernel::LinearTransformOp::create(
         rewriter, op.getLoc(), convertedOutputType, adaptor.getInputs()[1],
-        diagonalsAttr, diagonalIndicesAttr, /*bsgs_ratio=*/nullptr);
+        diagonalsValue.getResult(), diagonalIndicesAttr,
+        /*source_row_indices=*/nullptr,
+        /*bsgs_ratio=*/nullptr);
 
     setMaterializedAttr(linearTransformOp);
     linearTransformOp->setAttr(kLayoutAttrName, resultLayout.value());
 
-    addBiasAndReplace(rewriter, op, linearTransformOp.getResult(),
-                      adaptor.getOutputs()[0], resultLayout.value());
+    Value transformResult = linearTransformOp.getResult();
+    if (numDiagonals < numCols) {
+      auto transformed = cast<TypedValue<RankedTensorType>>(transformResult);
+      auto leaf = ArithmeticDagNode<SSAValue>::leaf(SSAValue(transformed));
+      auto foldKernel = implementSquatDiagonalFold<SSAValue>(
+          leaf,
+          std::vector<int64_t>(matrixType.getShape().begin(),
+                               matrixType.getShape().end()),
+          kernel::mlirTypeToDagType(transformed.getType()), /*unroll=*/true);
+      if (foldKernel != leaf) {
+        IRMaterializingVisitor visitor(
+            adaptor.getInputs()[1].getType(),
+            [&](Operation* createdOp) { setMaterializedAttr(createdOp); });
+        ImplicitLocOpBuilder b(op.getLoc(), rewriter);
+        transformResult = visitor.process(foldKernel, b)[0];
+        auto* finalOp = transformResult.getDefiningOp();
+        finalOp->setAttr(kLayoutAttrName, resultLayout.value());
+        setMaterializedAttr(finalOp);
+      }
+    }
+
+    addBiasAndReplace(rewriter, op, transformResult, adaptor.getOutputs()[0],
+                      resultLayout.value());
     return success();
   }
 };
+
+// Emits the Halevi-Shoup transform as a compact rotate_and_reduce carrying the
+// diagonals, rather than expanding it into a rotate/multiply/accumulate DAG.
+// The op is marked as a linear transform so implement-rotate-and-reduce leaves
+// it for a backend that can evaluate one directly (which also keeps it opaque
+// to bootstrap placement). Zero diagonals of a mostly-zero matrix are dropped
+// and their offsets recorded, so the backend neither encodes nor rotates for
+// them.
+//
+// A squat packing (rows < cols) still needs the partial-rotate-and-reduce
+// afterwards, mirroring implementHaleviShoup.
+static Value emitCompactLinearTransform(
+    ContextAwareConversionPatternRewriter& rewriter, Location loc,
+    TypedValue<RankedTensorType> input, TypedValue<RankedTensorType> matrix,
+    ArrayRef<int64_t> matrixShape, Attribute layoutAttr,
+    const std::map<int, bool>& zeroDiagonals) {
+  int64_t numDiagonals = matrix.getType().getShape()[0];
+
+  SmallVector<int32_t> nonzeroIndices;
+  for (int64_t i = 0; i < numDiagonals; ++i) {
+    if (!zeroDiagonals.count(i)) nonzeroIndices.push_back(i);
+  }
+  // An all-present list is the same as no list.
+  if (static_cast<int64_t>(nonzeroIndices.size()) == numDiagonals) {
+    nonzeroIndices.clear();
+  }
+
+  bool isFloat = isa<FloatType>(input.getType().getElementType());
+  auto rar = tensor_ext::RotateAndReduceOp::create(
+      rewriter, loc, input, matrix, /*period=*/int64_t{1},
+      /*steps=*/numDiagonals,
+      /*reduceOp=*/llvm::StringRef(isFloat ? "arith.addf" : "arith.addi"));
+  rar->setAttr(tensor_ext::TensorExtDialect::kLintransAttrName,
+               rewriter.getUnitAttr());
+  if (!nonzeroIndices.empty()) {
+    rar->setAttr(tensor_ext::TensorExtDialect::kDiagonalIndicesAttrName,
+                 rewriter.getDenseI32ArrayAttr(nonzeroIndices));
+  }
+  rar->setAttr(kLayoutAttrName, layoutAttr);
+  setMaterializedAttr(rar);
+
+  auto transformed = cast<TypedValue<RankedTensorType>>(rar.getResult());
+  auto leaf = ArithmeticDagNode<SSAValue>::leaf(SSAValue(transformed));
+  auto foldKernel = implementSquatDiagonalFold<SSAValue>(
+      leaf, std::vector<int64_t>(matrixShape.begin(), matrixShape.end()),
+      kernel::mlirTypeToDagType(transformed.getType()), /*unroll=*/true);
+  // A square packing needs no fold, and the builder hands the leaf straight
+  // back.
+  if (foldKernel == leaf) return transformed;
+
+  IRMaterializingVisitor visitor(input.getType(), [&](Operation* createdOp) {
+    setMaterializedAttr(createdOp);
+  });
+  ImplicitLocOpBuilder b(loc, rewriter);
+  Value finalOutput = visitor.process(foldKernel, b)[0];
+  auto* finalOutputOp = finalOutput.getDefiningOp();
+  finalOutputOp->setAttr(kLayoutAttrName, layoutAttr);
+  setMaterializedAttr(finalOutputOp);
+  return finalOutput;
+}
 
 struct ConvertLinalgConv1D : public ConversionBase<linalg::Conv1DOp> {
  public:
@@ -1498,6 +1730,27 @@ struct ConvertLinalgConv1DNcwFcw
                << "Got " << zeroDiagonals.size()
                << " zero diagonals for filter: " << matrix << "\n");
 
+    std::vector<int64_t> matrixShapeForLayout(
+        expandedMatrixType->getShape().begin(),
+        expandedMatrixType->getShape().end());
+    // Layout propagation can record the result layout as a list of layouts to
+    // compose, as the expanded kernel below also handles.
+    Attribute resultLayout = op->getAttr(kLayoutAttrName);
+    if (auto arrayAttr = dyn_cast_or_null<ArrayAttr>(resultLayout)) {
+      resultLayout = LayoutAttr::composeLayouts(arrayAttr, op.getContext());
+    }
+
+    // Backends that evaluate a linear transform directly take the compact form.
+    auto target = getTargetConfig(op->getParentOfType<ModuleOp>());
+    if (resultLayout && succeeded(target) && target->hasKernelLinearTransform) {
+      Value compact = emitCompactLinearTransform(rewriter, op.getLoc(), data,
+                                                 matrix, matrixShapeForLayout,
+                                                 resultLayout, zeroDiagonals);
+      addBiasAndReplace(rewriter, op, compact, adaptor.getOutputs()[0],
+                        resultLayout);
+      return success();
+    }
+
     auto dagType = kernel::mlirTypeToDagType(data.getType(),
                                              data.getType().getShape().back());
     std::shared_ptr<ArithmeticDagNode<SSAValue>> implementedKernel =
@@ -1641,12 +1894,31 @@ struct ConvertLinalgConv2DNchwFchw
                << "Got " << zeroDiagonals.size()
                << " zero diagonals for filter: " << matrix << "\n");
 
+    std::vector<int64_t> matrixShapeForLayout =
+        expandedMatrixType->getShape().vec();
+    // Layout propagation can record the result layout as a list of layouts to
+    // compose, as the expanded kernel below also handles.
+    Attribute resultLayout = op->getAttr(kLayoutAttrName);
+    if (auto arrayAttr = dyn_cast_or_null<ArrayAttr>(resultLayout)) {
+      resultLayout = LayoutAttr::composeLayouts(arrayAttr, op.getContext());
+    }
+
+    // Backends that evaluate a linear transform directly take the compact form.
+    auto target = getTargetConfig(op->getParentOfType<ModuleOp>());
+    if (resultLayout && succeeded(target) && target->hasKernelLinearTransform) {
+      Value compact = emitCompactLinearTransform(rewriter, op.getLoc(), data,
+                                                 matrix, matrixShapeForLayout,
+                                                 resultLayout, zeroDiagonals);
+      addBiasAndReplace(rewriter, op, compact, adaptor.getOutputs()[0],
+                        resultLayout);
+      return success();
+    }
+
     auto dagType = kernel::mlirTypeToDagType(data.getType(),
                                              data.getType().getShape().back());
     std::shared_ptr<ArithmeticDagNode<SSAValue>> implementedKernel =
-        implementHaleviShoup(vectorLeaf, matrixLeaf,
-                             expandedMatrixType->getShape(), dagType,
-                             zeroDiagonals,
+        implementHaleviShoup(vectorLeaf, matrixLeaf, matrixShapeForLayout,
+                             dagType, zeroDiagonals,
                              /*unroll=*/unrollKernels);
 
     rewriter.setInsertionPointAfter(op);
@@ -1747,7 +2019,7 @@ static FailureOr<SmallVector<Value>> generateLoopWithDynamicIndexCheck(
       [&](OpBuilder& builder, Location loc, ValueRange exprs,
           ValueRange iterArgs) {
         SmallVector<Value> indices;
-        for (int i = relation.getVarKindOffset(VarKind::Range);
+        for (unsigned i = relation.getVarKindOffset(VarKind::Range);
              i < relation.getVarKindOffset(VarKind::Range) +
                      relation.getNumRangeVars();
              ++i) {
@@ -1761,9 +2033,9 @@ static FailureOr<SmallVector<Value>> generateLoopWithDynamicIndexCheck(
 
         // conjunction over all exprs[i] == indices[i] where i is a domain
         // variable.
-        int domainStart = relation.getVarKindOffset(VarKind::Domain);
-        for (int i = domainStart; i < domainStart + relation.getNumDomainVars();
-             ++i) {
+        unsigned domainStart = relation.getVarKindOffset(VarKind::Domain);
+        for (unsigned i = domainStart;
+             i < domainStart + relation.getNumDomainVars(); ++i) {
           auto eqOp = arith::CmpIOp::create(
               b, arith::CmpIPredicate::eq,
               arith::IndexCastOp::create(builder, loc, builder.getIndexType(),
@@ -3319,16 +3591,16 @@ struct ConvertToCiphertextSemantics
     target.markUnknownOpDynamicallyLegal([&](Operation* op) {
       return isa<ModuleOp>(op) || hasMaterializedAttr(op);
     });
-
     patterns.add<
         ConvertAnyAddingMaterializedAttr, ConvertBootstrap,
         ConvertConvertLayout, ConvertFunc, ConvertLinalgBroadcast,
         ConvertLinalgMatmul, ConvertLinalgTranspose, ConvertLinalgBatchMatmul,
-        ConvertLinalgReduce, ConvertLinalgDot, ConvertSecretGeneric,
-        ConvertTensorCollapseShape, ConvertTensorExpandShape,
-        ConvertTensorExtractLayout, ConvertTensorExtractSlice, ConvertTensorPad,
-        ConvertTensorInsertLayout, ConvertTensorInsertSlice,
-        PreserveLinalgMatvecAsLinearTransform>(typeConverter, context);
+        ConvertLinalgReduce, ConvertBroadcastedReduce, ConvertLinalgDot,
+        ConvertSecretGeneric, ConvertTensorCollapseShape,
+        ConvertTensorExpandShape, ConvertTensorExtractLayout,
+        ConvertTensorExtractSlice, ConvertTensorPad, ConvertTensorInsertLayout,
+        ConvertTensorInsertSlice, PreserveLinalgMatvecAsLinearTransform>(
+        typeConverter, context);
     patterns.add<ConvertLinalgMatvecLayout, ConvertLinalgConv1D,
                  ConvertLinalgConv2D, ConvertLinalgConv2DNchwFchw,
                  ConvertLinalgConv1DNcwFcw>(typeConverter, context,

@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iomanip>
 #include <ios>
 #include <memory>
@@ -325,7 +326,7 @@ class EvalVisitor : public CachingVisitor<double, std::vector<double>> {
     for (const auto& init : node.inits) {
       results.push_back(this->process(init)[0]);
     }
-    for (size_t i = node.lower; i < node.upper; i += node.step) {
+    for (int64_t i = node.lower; i < node.upper; i += node.step) {
       // Set the induction variable value
       auto& inductionVarNode =
           std::get<VariableNode<double>>(node.inductionVar->node_variant);
@@ -411,6 +412,17 @@ TEST(ArithmeticDagTest, TestEvaluationVisitor) {
   double result = root->visit(visitor)[0];
   EXPECT_EQ(result, 24.0);
   EXPECT_EQ(visitor.callCount, 5);
+}
+
+TEST(ArithmeticDagTest, CachingVisitorKeepsVisitedNodesAlive) {
+  EvalVisitor visitor;
+  auto node = DoubleLeavedDag::leaf(1.0);
+  std::weak_ptr<DoubleLeavedDag> weak = node;
+  EXPECT_EQ(visitor.process(node)[0], 1.0);
+  node.reset();
+  EXPECT_FALSE(weak.expired());
+  EXPECT_EQ(visitor.process(weak.lock())[0], 1.0);
+  EXPECT_EQ(visitor.callCount, 1);
 }
 
 TEST(ArithmeticDagTest, TestEvaluationVisitorSubstract) {

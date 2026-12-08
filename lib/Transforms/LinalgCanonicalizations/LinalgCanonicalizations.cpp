@@ -7,6 +7,7 @@
 
 #include "lib/Transforms/LinalgCanonicalizations/ConvPoolFusion.h"
 #include "lib/Utils/TensorUtils.h"
+#include "lib/Utils/Utils.h"
 #include "llvm/include/llvm/ADT/DenseSet.h"            // from @llvm-project
 #include "llvm/include/llvm/ADT/STLExtras.h"           // from @llvm-project
 #include "llvm/include/llvm/ADT/SmallBitVector.h"      // from @llvm-project
@@ -301,6 +302,91 @@ struct FoldConstantLinalgTranspose
       originalIndex += originalIndices[dim] * remainingTransposedTensorSize;
     }
     return originalIndex;
+  }
+};
+
+// Whether every element of `value` is nonnegative: it is a ReLU, max(x, c) or
+// select(x > c, x, c') with c, c' >= 0, on tensors or in an elementwise
+// linalg.generic.
+static bool isNonNegative(Value value) {
+  if (auto generic = value.getDefiningOp<linalg::GenericOp>()) {
+    if (generic.getNumResults() != 1 || generic.getNumReductionLoops() != 0 ||
+        !llvm::all_of(generic.getIndexingMapsArray(),
+                      [](AffineMap map) { return map.isIdentity(); }))
+      return false;
+    value = generic.getBody()->getTerminator()->getOperand(0);
+  }
+  if (auto max = value.getDefiningOp<arith::MaximumFOp>())
+    return matchPattern(max.getLhs(), m_NonNegativeFloat()) ||
+           matchPattern(max.getRhs(), m_NonNegativeFloat());
+  auto select = value.getDefiningOp<arith::SelectOp>();
+  if (!select) return false;
+  auto cmp = select.getCondition().getDefiningOp<arith::CmpFOp>();
+  return cmp &&
+         llvm::is_contained(
+             {arith::CmpFPredicate::OGT, arith::CmpFPredicate::UGT,
+              arith::CmpFPredicate::OGE, arith::CmpFPredicate::UGE},
+             cmp.getPredicate()) &&
+         cmp.getLhs() == select.getTrueValue() &&
+         matchPattern(cmp.getRhs(), m_NonNegativeFloat()) &&
+         matchPattern(select.getFalseValue(), m_NonNegativeFloat());
+}
+
+// torch pads the input of a max pool with -inf. If the input is nonnegative
+// and every window holds an input element, padding with zero gives the same
+// maxima. The layout passes only support zero padding, which the masks of the
+// FHE kernels produce.
+struct ZeroPadNonNegativeMaxPoolInput : public OpRewritePattern<tensor::PadOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(tensor::PadOp pad,
+                                PatternRewriter& rewriter) const override {
+    APFloat padValue(0.0);
+    Value constant = pad.getConstantPaddingValue();
+    if (!constant || !matchPattern(constant, m_ConstantFloat(&padValue)) ||
+        !padValue.isNegative() || padValue.isZero() || !pad.getLow().empty() ||
+        !pad.getHigh().empty() || !isNonNegative(pad.getSource()))
+      return failure();
+    for (Operation* user : pad->getUsers()) {
+      auto pool = dyn_cast<linalg::PoolingNchwMaxOp>(user);
+      if (!pool || pool.getInputs()[0] != pad.getResult()) return failure();
+      auto window = cast<ShapedType>(pool.getInputs()[1].getType());
+      auto source = cast<ShapedType>(pad.getSource().getType());
+      auto output = cast<ShapedType>(pool.getResult(0).getType());
+      if (!source.hasStaticShape() || !output.hasStaticShape())
+        return failure();
+      auto strides = llvm::to_vector(pool.getStrides().getValues<int64_t>());
+      auto dilations =
+          llvm::to_vector(pool.getDilations().getValues<int64_t>());
+      for (int64_t dim = 0; dim < 4; ++dim) {
+        int64_t low = pad.getStaticLow()[dim];
+        int64_t high = pad.getStaticHigh()[dim];
+        if (ShapedType::isDynamic(low) || ShapedType::isDynamic(high))
+          return failure();
+        if (dim < 2) {
+          if (low != 0 || high != 0) return failure();
+          continue;
+        }
+        // The window of output o reads the padded input at
+        // o * stride + t * dilation for each window position t. At least one
+        // of these must land in the unpadded input.
+        int64_t windowSize = window.getDimSize(dim - 2);
+        for (int64_t o = 0; o < output.getDimSize(dim); ++o) {
+          bool readsInput =
+              llvm::any_of(llvm::seq<int64_t>(0, windowSize), [&](int64_t t) {
+                int64_t i = o * strides[dim - 2] + t * dilations[dim - 2] - low;
+                return 0 <= i && i < source.getDimSize(dim);
+              });
+          if (!readsInput) return failure();
+        }
+      }
+    }
+    rewriter.setInsertionPoint(pad);
+    Value zero = arith::ConstantOp::create(
+        rewriter, pad.getLoc(), rewriter.getFloatAttr(constant.getType(), 0.0));
+    Operation* yield = pad.getBody()->getTerminator();
+    rewriter.modifyOpInPlace(yield, [&] { yield->setOperand(0, zero); });
+    return success();
   }
 };
 
@@ -1359,6 +1445,122 @@ struct UndilateConv2DNchwFchw
   }
 };
 
+// If `value` is `x` scaled by a constant slope `a`, either as an arith.mulf or
+// as a linalg.generic whose body is a single mulf of `x` and a broadcast
+// constant (torch's PReLU weight), returns the op computing it.
+static Operation* getConstantScaleOf(Value value, Value x) {
+  Operation* op = value.getDefiningOp();
+  if (!op) return nullptr;
+
+  if (auto mul = dyn_cast<arith::MulFOp>(op)) {
+    Value other = mul.getLhs() == x   ? mul.getRhs()
+                  : mul.getRhs() == x ? mul.getLhs()
+                                      : nullptr;
+    return other && matchPattern(other, m_Constant()) ? op : nullptr;
+  }
+
+  auto generic = dyn_cast<linalg::GenericOp>(op);
+  if (!generic || generic.getNumDpsInputs() != 2 ||
+      generic.getNumResults() != 1 ||
+      generic.getNumParallelLoops() != generic.getNumLoops())
+    return nullptr;
+  Block* body = generic.getBody();
+  auto yield = cast<linalg::YieldOp>(body->getTerminator());
+  auto mul = yield.getOperand(0).getDefiningOp<arith::MulFOp>();
+  if (!mul || &body->front() != mul.getOperation()) return nullptr;
+  if (!llvm::is_contained({mul.getLhs(), mul.getRhs()}, body->getArgument(0)) ||
+      !llvm::is_contained({mul.getLhs(), mul.getRhs()}, body->getArgument(1)))
+    return nullptr;
+  for (OpOperand* input : generic.getDpsInputOperands()) {
+    AffineMap map = generic.getMatchingIndexingMap(input);
+    if (input->get() == x && map.isIdentity()) continue;
+    if (input->get() != x && matchPattern(input->get(), m_Constant())) continue;
+    return nullptr;
+  }
+  return llvm::is_contained(generic.getDpsInputs(), x) ? op : nullptr;
+}
+
+// Rewrites a PReLU, select(x > 0, x, a * x) or select(x < 0, a * x, x) for a
+// constant slope a (scalar or tensor), as
+//   relu(x) + a * (x - relu(x)),
+// so that it is approximated through ReLU (as max(x, 0)), which is continuous,
+// rather than as a select on the discontinuous step x > 0. This matches the
+// lowered form of LeakyReLU (max(x, 0) + a * min(x, 0) with min(x, 0) =
+// x - max(x, 0)) and only multiplies by `a` once. torch exports the
+// comparison, the scaling, and the select as separate linalg.generic ops; by
+// the time this pattern applies, the comparison and select are elementwise
+// tensor ops. a * (x - relu(x)) is computed by cloning the op computing a * x,
+// so a per-channel slope works too.
+struct RewritePReluAsRelu : public OpRewritePattern<arith::SelectOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(arith::SelectOp op,
+                                PatternRewriter& rewriter) const override {
+    auto cmp = op.getCondition().getDefiningOp<arith::CmpFOp>();
+    if (!cmp) return rewriter.notifyMatchFailure(op, "condition is not cmpf");
+    if (!isa<FloatType>(getElementTypeOrSelf(op.getType())))
+      return rewriter.notifyMatchFailure(op, "requires float type");
+
+    auto isZero = [](Value v) { return matchPattern(v, m_AnyZeroFloat()); };
+    // Match either:
+    //   select(x > 0, x, a * x) / select(0 < x, x, a * x)
+    //   select(x < 0, a * x, x) / select(0 > x, a * x, x)
+    Value x, scaledVal;
+    switch (cmp.getPredicate()) {
+      case arith::CmpFPredicate::OGT:
+      case arith::CmpFPredicate::OGE:
+      case arith::CmpFPredicate::UGT:
+      case arith::CmpFPredicate::UGE:
+        if (cmp.getLhs() == op.getTrueValue() && isZero(cmp.getRhs())) {
+          x = op.getTrueValue();
+          scaledVal = op.getFalseValue();
+        } else if (isZero(cmp.getLhs()) && cmp.getRhs() == op.getFalseValue()) {
+          x = op.getFalseValue();
+          scaledVal = op.getTrueValue();
+        }
+        break;
+      case arith::CmpFPredicate::OLT:
+      case arith::CmpFPredicate::OLE:
+      case arith::CmpFPredicate::ULT:
+      case arith::CmpFPredicate::ULE:
+        if (isZero(cmp.getLhs()) && cmp.getRhs() == op.getTrueValue()) {
+          x = op.getTrueValue();
+          scaledVal = op.getFalseValue();
+        } else if (cmp.getLhs() == op.getFalseValue() && isZero(cmp.getRhs())) {
+          x = op.getFalseValue();
+          scaledVal = op.getTrueValue();
+        }
+        break;
+      default:
+        break;
+    }
+    if (!x)
+      return rewriter.notifyMatchFailure(op, "condition is not x > 0 or x < 0");
+
+    Operation* scale = getConstantScaleOf(scaledVal, x);
+    if (!scale)
+      return rewriter.notifyMatchFailure(op,
+                                         "scaled branch is not a constant * x");
+
+    Location loc = op.getLoc();
+    Value zero = arith::ConstantOp::create(
+        rewriter, loc, cast<TypedAttr>(rewriter.getZeroAttr(x.getType())));
+    auto relu = arith::MaximumFOp::create(rewriter, loc, x, zero);
+    for (StringRef name : {"domain_lower", "domain_upper", "degree"}) {
+      if (Attribute attr = op->getAttr(name))
+        relu->setAttr(name, attr);
+      else if (Attribute attr = cmp->getAttr(name))
+        relu->setAttr(name, attr);
+    }
+    Value neg = arith::SubFOp::create(rewriter, loc, x, relu.getResult());
+    IRMapping mapping;
+    mapping.map(x, neg);
+    Value scaledNeg = rewriter.clone(*scale, mapping)->getResult(0);
+    rewriter.replaceOpWithNewOp<arith::AddFOp>(op, relu.getResult(), scaledNeg);
+    return success();
+  }
+};
+
 struct LinalgCanonicalizations
     : public impl::LinalgCanonicalizationsBase<LinalgCanonicalizations> {
   void runOnOperation() override {
@@ -1371,8 +1573,9 @@ struct LinalgCanonicalizations
         FoldConstantBroadcast, FoldConstantFill, FoldConstantLinalgTranspose,
         FuseConv2DPooling, LinalgGenericToElementwise, LinalgMapToElementwise,
         MaterializeBroadcasts, RewriteAvgPoolAsConv1D, RewriteAvgPoolAsConv2D,
-        RewriteTransposedMatvec, RewriteTransposedVecmat, UndilateConv1DNcwFcw,
-        UndilateConv2DNchwFchw>(context);
+        RewritePReluAsRelu, RewriteTransposedMatvec, RewriteTransposedVecmat,
+        UndilateConv1DNcwFcw, UndilateConv2DNchwFchw,
+        ZeroPadNonNegativeMaxPoolInput>(context);
 
     mlir::linalg::populateDecomposeProjectedPermutationPatterns(patterns);
 

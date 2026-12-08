@@ -1,0 +1,80 @@
+main:
+  params: [args]
+  steps:
+    - init:
+        assign:
+          - empty_map: {}
+          - safe_args: $${default(args, empty_map)}
+          - exec_id: $${text.substring(text.to_lower(text.replace_all(sys.get_env("GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID"), "-", "")), 0, 8)}
+          - job_id: $${text.substring("${name_prefix}-cpu-" + string(int(sys.now())) + "-" + exec_id, 0, 63)}
+          - repo_branch: $${default(map.get(safe_args, "repo_branch"), "${repo_branch}")}
+          - timeout_s: $${string(default(map.get(safe_args, "timeout_s"), "600"))}
+    - validate_inputs:
+        switch:
+          - condition: '$${not text.match_regex(repo_branch, "^[A-Za-z0-9._/-]+$") or text.match_regex(repo_branch, "^-|\\.\\.")}'
+            raise: '$${"Invalid repo_branch: " + repo_branch}'
+          - condition: '$${not text.match_regex(timeout_s, "^[0-9]+$")}'
+            raise: '$${"Invalid timeout_s: " + timeout_s}'
+    - submit_batch_job:
+        call: googleapis.batch.v1.projects.locations.jobs.create
+        args:
+          parent: "projects/${project_id}/locations/${region}"
+          jobId: $${job_id}
+          body:
+            taskGroups:
+              - taskCount: 1
+                parallelism: 1
+                taskSpec:
+                  maxRunDuration: "${job_max_run_duration}"
+                  maxRetryCount: 0
+                  volumes:
+                    - gcs: { remotePath: "${bucket_name}" }
+                      mountPath: "/mnt/disks/heir-ci"
+                      mountOptions: ["-implicit-dirs"]
+                  environment:
+                    variables:
+                      STORE_DIR: "/mnt/disks/heir-ci"
+                      REPO_URL: "${repo_url}"
+                      REPO_BRANCH: $${repo_branch}
+                      TIMEOUT_S: $${timeout_s}
+                  runnables:
+                    - script: { text: "#!/usr/bin/env bash\nset -euo pipefail\nexec bash /mnt/disks/heir-ci/scripts/run_cpu_job.sh" }
+            allocationPolicy:
+              instances:
+                - policy:
+                    machineType: "${machine_type}"
+                    bootDisk: { image: "${image_uri}", sizeGb: ${boot_disk_size_gb}, type: "pd-balanced" }
+              network:
+                networkInterfaces:
+                  - network: "${network_uri}"
+%{ if subnetwork_uri != "" ~}
+                    subnetwork: "${subnetwork_uri}"
+%{ endif ~}
+                    noExternalIpAddress: ${create_nat}
+              serviceAccount: { email: "${runner_sa_email}" }
+            logsPolicy: { destination: "CLOUD_LOGGING" }
+        result: created_job
+    - poll_job_status:
+        try:
+          steps:
+            - get_job:
+                call: googleapis.batch.v1.projects.locations.jobs.get
+                args: { name: "$${created_job.name}" }
+                result: job_status
+        retry: $${http.default_retry}
+    - extract_job_state:
+        assign:
+          - job_state: $${default(map.get(default(map.get(job_status, "status"), empty_map), "state"), "STATE_UNSPECIFIED")}
+    - check_job_state:
+        switch:
+          - condition: $${job_state == "SUCCEEDED"}
+            return: { job: "$${created_job.name}", state: "$${job_state}" }
+          - condition: $${job_state == "FAILED" or job_state == "CANCELLED" or job_state == "CANCELLATION_IN_PROGRESS" or job_state == "DELETION_IN_PROGRESS"}
+            next: fail_job
+        next: wait_before_poll
+    - wait_before_poll:
+        call: sys.sleep
+        args: { seconds: 60 }
+        next: poll_job_status
+    - fail_job:
+        raise: $${"Cloud Batch job " + created_job.name + " finished in state " + job_state}

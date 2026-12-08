@@ -5,7 +5,7 @@ func.func @while_loop_without_max_iter(%input: !secret.secret<i16>) -> !secret.s
   %c20 = arith.constant 20 : i16
   %0 = secret.generic(%input : !secret.secret<i16>) {
   ^bb0(%arg1: i16):
-    // expected-warning@+1 {{Cannot convert secret scf.while to static affine.for since a static maximum iteration attribute (`max_iter`) has not been provided on the scf.while op:}}
+    // expected-warning@+1 @times(2) {{Cannot convert secret scf.while to static affine.for since a static maximum iteration attribute (`max_iter`) has not been provided on the scf.while op:}}
     %1 = scf.while (%arg2 = %arg1) : (i16) -> i16 {
       %3 = arith.cmpi slt, %arg2, %c100 : i16
       scf.condition(%3) %arg2 : i16
@@ -21,13 +21,12 @@ func.func @while_loop_without_max_iter(%input: !secret.secret<i16>) -> !secret.s
 
 // -----
 
-// CHECK: @do_while_not_supported
 func.func @do_while_not_supported(%input: !secret.secret<i16>) -> !secret.secret<i16> {
   %c100 = arith.constant 100 : i16
   %c20 = arith.constant 20 : i16
   %0 = secret.generic(%input : !secret.secret<i16>) {
   ^bb0(%arg1: i16):
-    // expected-warning@+1 {{Current loop transformation has no support for do-while loops:}}
+    // expected-warning@+1 @times(2) {{Current loop transformation has no support for do-while loops:}}
     %1 = scf.while (%arg2 = %arg1) : (i16) -> i16 {
       %3 = arith.cmpi sgt, %arg2, %c100 : i16
       %arg4  = arith.muli %arg2, %c100 : i16

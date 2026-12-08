@@ -1,0 +1,342 @@
+// RUN: heir-opt %s --cheddar-gpu-to-gpu --verify-diagnostics --split-input-file
+
+#eval = #cheddar_gpu.form<eval>
+
+module {
+  func.func @test_missing_params(%out: memref<4x65536xi32>, %lhs: memref<4x65536xi32>, %rhs: memref<4x65536xi32>) {
+    // expected-error @below {{missing cheddar_gpu.params on module}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add'}}
+    cheddar_gpu.add %out, %lhs, %rhs <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval
+    }> : memref<4x65536xi32>
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 6, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_grid_truncation(%out: memref<1x64xi32>, %lhs: memref<1x64xi32>, %rhs: memref<1x64xi32>) {
+    // expected-error @below {{total threads (64) must be positive and divisible by block dimension (256)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add'}}
+    cheddar_gpu.add %out, %lhs, %rhs <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval
+    }> : memref<1x64xi32>
+    return
+  }
+}
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 31, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_overflow_int32(%out: memref<1x2147483648xi32>, %lhs: memref<1x2147483648xi32>, %rhs: memref<1x2147483648xi32>) {
+    // expected-error @below {{elements or total threads exceed 32-bit signed integer range}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add'}}
+    cheddar_gpu.add %out, %lhs, %rhs <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval
+    }> : memref<1x2147483648xi32>
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_degree_mismatch(%out: memref<1x128xi32>, %lhs: memref<1x128xi32>, %rhs: memref<1x128xi32>) {
+    // expected-error @below {{operand degree (128) does not match module params degree (256)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add'}}
+    cheddar_gpu.add %out, %lhs, %rhs <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval
+    }> : memref<1x128xi32>
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_word_mismatch(%out: memref<1x256xi64>, %lhs: memref<1x256xi64>, %rhs: memref<1x256xi64>) {
+    // expected-error @below {{operand bitwidth (64) does not match module params word (32)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add'}}
+    cheddar_gpu.add %out, %lhs, %rhs <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval
+    }> : memref<1x256xi64>
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_non_identity_layout(%out: memref<1x256xi32, strided<[?, ?], offset: ?>>, %lhs: memref<1x256xi32, strided<[?, ?], offset: ?>>, %rhs: memref<1x256xi32, strided<[?, ?], offset: ?>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space, but got 'memref<1x256xi32, strided<[?, ?], offset: ?>>'}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add'}}
+    cheddar_gpu.add %out, %lhs, %rhs <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval
+    }> : memref<1x256xi32, strided<[?, ?], offset: ?>>
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_non_default_memory_space(%out: memref<1x256xi32, 1>, %lhs: memref<1x256xi32, 1>, %rhs: memref<1x256xi32, 1>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space, but got 'memref<1x256xi32, 1>'}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add'}}
+    cheddar_gpu.add %out, %lhs, %rhs <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval
+    }> : memref<1x256xi32, 1>
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_num_aux_exceeds_alpha(%out: memref<2x256xi32>, %lhs: memref<2x256xi32>, %rhs: memref<2x256xi32>) {
+    // expected-error @below {{num_aux (2) exceeds module params aux limb count (1)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add'}}
+    cheddar_gpu.add %out, %lhs, %rhs <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval,
+      num_aux = 2 : i64
+    }> : memref<2x256xi32>
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_num_q_exceeds_ter_plus_main(%out: memref<3x256xi32>, %lhs: memref<3x256xi32>, %rhs: memref<3x256xi32>) {
+    // expected-error @below {{main limb count (3) exceeds module params ter + main limb count (2)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add'}}
+    cheddar_gpu.add %out, %lhs, %rhs <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval
+    }> : memref<3x256xi32>
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params_add = #cheddar_gpu.params<word = 32, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_add} {
+  func.func @test_add_tensor_requires_buffer(%out: tensor<4x65536xi32>, %lhs: tensor<4x65536xi32>, %rhs: tensor<4x65536xi32>) -> tensor<4x65536xi32> {
+    // expected-error @below {{requires buffer operands; run --one-shot-bufferize before --cheddar-gpu-to-gpu}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add'}}
+    %res = cheddar_gpu.add %out, %lhs, %rhs <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval
+    }> : tensor<4x65536xi32> -> tensor<4x65536xi32>
+    return %res : tensor<4x65536xi32>
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params_neg = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_neg} {
+  func.func @test_neg_tensor_requires_buffer(%out: tensor<2x256xi32>, %in: tensor<2x256xi32>) -> tensor<2x256xi32> {
+    // expected-error @below {{requires buffer operands; run --one-shot-bufferize before --cheddar-gpu-to-gpu}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.neg'}}
+    %res = cheddar_gpu.neg %out, %in <{
+      in_form = #eval,
+      out_form = #eval
+    }> : tensor<2x256xi32> -> tensor<2x256xi32>
+    return %res : tensor<2x256xi32>
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params_neg = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_neg} {
+  func.func @test_neg_limb_range_unsupported(%out: memref<2x256xi32>, %in: memref<2x256xi32>) {
+    // expected-error @below {{limb ranges are not supported in --cheddar-gpu-to-gpu}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.neg'}}
+    cheddar_gpu.neg %out, %in <{
+      in_form = #eval,
+      out_form = #eval,
+      out_limb_range = array<i64: 0, 1>,
+      in_limb_range = array<i64: 0, 1>
+    }> : memref<2x256xi32>
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params_add2 = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_add2} {
+  func.func @test_add_2_limb_range_unsupported(
+      %out_bx: memref<2x256xi32>, %out_ax: memref<2x256xi32>,
+      %lhs_bx: memref<2x256xi32>, %lhs_ax: memref<2x256xi32>,
+      %rhs_bx: memref<2x256xi32>, %rhs_ax: memref<2x256xi32>) {
+    // expected-error @below {{limb ranges are not supported in --cheddar-gpu-to-gpu}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add_2'}}
+    cheddar_gpu.add_2 ins(%lhs_bx, %lhs_ax, %rhs_bx, %rhs_ax) outs(%out_bx, %out_ax) <{
+      lhs_form = #eval,
+      rhs_form = #eval,
+      out_form = #eval,
+      out_limb_range = array<i64: 0, 1>,
+      lhs_limb_range = array<i64: 0, 1>,
+      rhs_limb_range = array<i64: 0, 1>
+    }> : memref<2x256xi32>
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_const_non_identity_layout(%out: memref<1x256xi32>, %in: memref<1x256xi32>, %cst: memref<1xi32, strided<[?], offset: ?>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space, but got 'memref<1xi32, strided<[?], offset: ?>>'}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add_const'}}
+    cheddar_gpu.add_const %out, %in, %cst <{
+      in_form = #eval,
+      out_form = #eval
+    }> : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32, strided<[?], offset: ?>>) -> ()
+    return
+  }
+}
+
+// -----
+
+#eval = #cheddar_gpu.form<eval>
+#params = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params} {
+  func.func @test_const_unit_stride_layout(%out: memref<1x256xi32>, %in: memref<1x256xi32>, %cst: memref<1xi32, strided<[1]>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space, but got 'memref<1xi32, strided<[1]>>'}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.add_const'}}
+    cheddar_gpu.add_const %out, %in, %cst <{
+      in_form = #eval,
+      out_form = #eval
+    }> : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32, strided<[1]>>) -> ()
+    return
+  }
+}
+
+// -----
+
+module {
+  func.func @test_copy_non_identity_layout(%out: memref<1x256xi32>, %in: memref<1x256xi32, strided<[?, ?], offset: ?>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space, but got 'memref<1x256xi32, strided<[?, ?], offset: ?>>'}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.copy'}}
+    "cheddar_gpu.copy"(%out, %in) : (memref<1x256xi32>, memref<1x256xi32, strided<[?, ?], offset: ?>>) -> ()
+    return
+  }
+}
+
+// -----
+
+module {
+  func.func @test_copy_non_default_memory_space(%out: memref<1x256xi32, 1>, %in: memref<1x256xi32>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space, but got 'memref<1x256xi32, 1>'}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.copy'}}
+    "cheddar_gpu.copy"(%out, %in) : (memref<1x256xi32, 1>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+module {
+  func.func @test_zero_pad_non_identity_layout(%out: memref<1x256xi32, strided<[?, ?], offset: ?>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space, but got 'memref<1x256xi32, strided<[?, ?], offset: ?>>'}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.zero_pad'}}
+    "cheddar_gpu.zero_pad"(%out) <{
+      limb_range = array<i64: 0, 1>
+    }> : (memref<1x256xi32, strided<[?, ?], offset: ?>>) -> ()
+    return
+  }
+}
+
+// -----
+
+module {
+  func.func @test_copy_non_power_of_2_degree(%out: memref<1x768xi32>, %in: memref<1x768xi32>) {
+    // expected-error @below {{operand degree (768) must be a power of 2}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.copy'}}
+    "cheddar_gpu.copy"(%out, %in) : (memref<1x768xi32>, memref<1x768xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+module {
+  func.func @test_zero_pad_non_power_of_2_degree(%out: memref<1x768xi32>) {
+    // expected-error @below {{operand degree (768) must be a power of 2}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.zero_pad'}}
+    "cheddar_gpu.zero_pad"(%out) <{
+      limb_range = array<i64: 0, 1>
+    }> : (memref<1x768xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+module {
+  func.func @test_copy_zero_degree(%out: memref<1x0xi32>, %in: memref<1x0xi32>) {
+    // expected-error @below {{limb count (1) and degree (0) must be positive}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.copy'}}
+    "cheddar_gpu.copy"(%out, %in) : (memref<1x0xi32>, memref<1x0xi32>) -> ()
+    return
+  }
+}

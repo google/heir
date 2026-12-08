@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 #include "lib/Dialect/CGGI/IR/CGGIDialect.h"
@@ -166,17 +167,17 @@ static Value materializeTarget(OpBuilder& builder, Type type, ValueRange inputs,
         builder.getContext(), inputType.getIntOrFloatBitWidth());
   }
 
-  auto plaintextBits = ciphertextType.getPlaintextSpace()
-                           .getRing()
-                           .getCoefficientType()
-                           .getIntOrFloatBitWidth();
-  auto ptxtTy = lwe::LWEPlaintextType::get(builder.getContext(),
-                                           ciphertextType.getPlaintextSpace());
+  std::optional<unsigned> plaintextBits =
+      lwe::getCGGIPlaintextBitWidth(ciphertextType);
+  if (!plaintextBits.has_value()) {
+    return Value();
+  }
+  auto ptxtTy = lwe::getCGGIPlaintextType(ciphertextType);
 
   auto trivialEnc = lwe::TrivialEncryptOp::create(
       builder, loc, type,
       lwe::EncodeOp::create(builder, loc, ptxtTy, inputs[0],
-                            builder.getIndexAttr(plaintextBits)));
+                            builder.getIndexAttr(*plaintextBits)));
 
   return trivialEnc;
 }
@@ -198,72 +199,6 @@ class ArithToCGGITypeConverter : public TypeConverter {
     // Target materialization to convert integer constants to LWE ciphertexts
     // by creating a trivial LWE ciphertext
     addTargetMaterialization(materializeTarget);
-  }
-};
-
-struct ConvertTruncIOp : public OpConversionPattern<mlir::arith::TruncIOp> {
-  ConvertTruncIOp(mlir::MLIRContext* context)
-      : OpConversionPattern<mlir::arith::TruncIOp>(context) {}
-
-  using OpConversionPattern::OpConversionPattern;
-
-  LogicalResult matchAndRewrite(
-      mlir::arith::TruncIOp op, OpAdaptor adaptor,
-      ConversionPatternRewriter& rewriter) const override {
-    ImplicitLocOpBuilder b(op.getLoc(), rewriter);
-
-    ArithToCGGITypeConverter typeConverter(op->getContext());
-    auto outputType = typeConverter.convertType(op.getResult().getType());
-
-    auto castOp =
-        cggi::CastOp::create(b, op.getLoc(), outputType, adaptor.getIn());
-
-    rewriter.replaceOp(op, castOp);
-    return success();
-  }
-};
-
-struct ConvertExtUIOp : public OpConversionPattern<mlir::arith::ExtUIOp> {
-  ConvertExtUIOp(mlir::MLIRContext* context)
-      : OpConversionPattern<mlir::arith::ExtUIOp>(context) {}
-
-  using OpConversionPattern::OpConversionPattern;
-
-  LogicalResult matchAndRewrite(
-      mlir::arith::ExtUIOp op, OpAdaptor adaptor,
-      ConversionPatternRewriter& rewriter) const override {
-    ImplicitLocOpBuilder b(op.getLoc(), rewriter);
-
-    ArithToCGGITypeConverter typeConverter(op->getContext());
-    auto outputType = typeConverter.convertType(op.getResult().getType());
-
-    auto castOp =
-        cggi::CastOp::create(b, op.getLoc(), outputType, adaptor.getIn());
-
-    rewriter.replaceOp(op, castOp);
-    return success();
-  }
-};
-
-struct ConvertExtSIOp : public OpConversionPattern<mlir::arith::ExtSIOp> {
-  ConvertExtSIOp(mlir::MLIRContext* context)
-      : OpConversionPattern<mlir::arith::ExtSIOp>(context) {}
-
-  using OpConversionPattern::OpConversionPattern;
-
-  LogicalResult matchAndRewrite(
-      mlir::arith::ExtSIOp op, OpAdaptor adaptor,
-      ConversionPatternRewriter& rewriter) const override {
-    ImplicitLocOpBuilder b(op.getLoc(), rewriter);
-
-    ArithToCGGITypeConverter typeConverter(op->getContext());
-    auto outputType = typeConverter.convertType(op.getResult().getType());
-
-    auto castOp =
-        cggi::CastOp::create(b, op.getLoc(), outputType, adaptor.getIn());
-
-    rewriter.replaceOp(op, castOp);
-    return success();
   }
 };
 
@@ -465,25 +400,6 @@ struct ConvertArithBinOp : public OpConversionPattern<SourceArithOp> {
   }
 };
 
-template <typename SourceArithOp, typename TargetCGGIOp>
-struct ConvertBinOp : public OpConversionPattern<SourceArithOp> {
-  ConvertBinOp(mlir::MLIRContext* context)
-      : OpConversionPattern<SourceArithOp>(context) {}
-
-  using OpConversionPattern<SourceArithOp>::OpConversionPattern;
-
-  LogicalResult matchAndRewrite(
-      SourceArithOp op, typename SourceArithOp::Adaptor adaptor,
-      ConversionPatternRewriter& rewriter) const override {
-    ImplicitLocOpBuilder b(op.getLoc(), rewriter);
-
-    auto result = TargetCGGIOp::create(b, adaptor.getLhs().getType(),
-                                       adaptor.getLhs(), adaptor.getRhs());
-    rewriter.replaceOp(op, result);
-    return success();
-  }
-};
-
 struct ConvertAllocOp : public OpConversionPattern<mlir::memref::AllocOp> {
   ConvertAllocOp(mlir::MLIRContext* context)
       : OpConversionPattern<mlir::memref::AllocOp>(context) {}
@@ -500,9 +416,11 @@ struct ConvertAllocOp : public OpConversionPattern<mlir::memref::AllocOp> {
                       mlir::StringAttr::get(userOp->getContext(), "LWE"));
     }
 
-    auto lweType = getTypeConverter()->convertType(op.getType());
-    auto allocOp =
-        memref::AllocOp::create(b, op.getLoc(), lweType, op.getOperands());
+    auto lweType =
+        cast<MemRefType>(getTypeConverter()->convertType(op.getType()));
+    auto allocOp = memref::AllocOp::create(
+        b, op.getLoc(), lweType, adaptor.getDynamicSizes(),
+        adaptor.getSymbolOperands(), op.getAlignmentAttr());
     rewriter.replaceOp(op, allocOp);
     return success();
   }
@@ -553,14 +471,15 @@ struct ArithToCGGI : public impl::ArithToCGGIBase<ArithToCGGI> {
       return false;
     });
 
+    addTensorConversionPatterns(typeConverter, patterns, target);
+
     // Tensor ops (and other allowed dialects) are allowed only if their
     // operands and results are the correct type
-    target.addDynamicallyLegalOp<
-        memref::SubViewOp, memref::CopyOp, tensor::FromElementsOp,
-        tensor::ExtractOp, tensor::InsertOp, bufferization::AllocTensorOp,
-        tensor::EmptyOp, tensor::ExtractSliceOp, tensor::ConcatOp,
-        tensor::CastOp, tensor::DimOp, linalg::YieldOp, linalg::GenericOp,
-        linalg::FillOp, affine::AffineForOp, affine::AffineYieldOp>(
+    target.addDynamicallyLegalOp<memref::SubViewOp, memref::CopyOp,
+                                 bufferization::AllocTensorOp, tensor::ConcatOp,
+                                 tensor::CastOp, tensor::DimOp, linalg::YieldOp,
+                                 linalg::GenericOp, linalg::FillOp,
+                                 affine::AffineForOp, affine::AffineYieldOp>(
         [&](Operation* op) {
           return typeConverter.isLegal(op->getOperandTypes()) &&
                  typeConverter.isLegal(op->getResultTypes());
@@ -687,31 +606,29 @@ struct ArithToCGGI : public impl::ArithToCGGIBase<ArithToCGGI> {
       return true;
     });
 
-    patterns.add<
-        ConvertTruncIOp, ConvertExtUIOp, ConvertExtSIOp, ConvertSelectOp,
-        ConvertCmpOp, ConvertSubOp, ConvertLutOp,
-        ConvertShOp<mlir::arith::ShRSIOp, cggi::ScalarShiftRightOp>,
-        ConvertShOp<mlir::arith::ShRUIOp, cggi::ScalarShiftRightOp>,
-        ConvertShOp<mlir::arith::ShLIOp, cggi::ScalarShiftLeftOp>,
-        ConvertArithBinOp<mlir::arith::AddIOp, cggi::AddOp>,
-        ConvertArithBinOp<mlir::arith::MulIOp, cggi::MulOp>,
-        ConvertArithBinOp<mlir::arith::MaxSIOp, cggi::MaxOp>,
-        ConvertArithBinOp<mlir::arith::MinSIOp, cggi::MinOp>,
-        ConvertArithBinOp<mlir::arith::MaxUIOp, cggi::MaxOp>,
-        ConvertArithBinOp<mlir::arith::MinUIOp, cggi::MinOp>,
-        ConvertBinOp<mlir::arith::XOrIOp, cggi::XorOp>,
-        ConvertAny<memref::LoadOp>, ConvertAllocOp,
-        ConvertAny<memref::DeallocOp>, ConvertAny<memref::SubViewOp>,
-        ConvertAny<memref::CopyOp>, ConvertAny<memref::StoreOp>,
-        ConvertAny<tensor::FromElementsOp>, ConvertAny<tensor::ExtractOp>,
-        ConvertAny<tensor::DimOp>, ConvertAny<tensor::ExtractSliceOp>,
-        ConvertAny<tensor::CastOp>, ConvertAny<tensor::ConcatOp>,
-        ConvertAny<bufferization::AllocTensorOp>, ConvertAny<linalg::YieldOp>,
-        ConvertAny<linalg::GenericOp>, ConvertAny<linalg::FillOp>,
-        ConvertAny<tensor::InsertOp>, ConvertAny<tensor::EmptyOp>,
-        ConvertAny<affine::AffineStoreOp>, ConvertAny<affine::AffineLoadOp>,
-        ConvertAny<affine::AffineForOp>, ConvertAny<affine::AffineYieldOp> >(
-        typeConverter, context);
+    patterns.add<ConvertUnaryOp<mlir::arith::TruncIOp, cggi::CastOp>,
+                 ConvertUnaryOp<mlir::arith::ExtUIOp, cggi::CastOp>,
+                 ConvertUnaryOp<mlir::arith::ExtSIOp, cggi::CastOp>,
+                 ConvertSelectOp, ConvertCmpOp, ConvertSubOp, ConvertLutOp,
+                 ConvertShOp<mlir::arith::ShRSIOp, cggi::ScalarShiftRightOp>,
+                 ConvertShOp<mlir::arith::ShRUIOp, cggi::ScalarShiftRightOp>,
+                 ConvertShOp<mlir::arith::ShLIOp, cggi::ScalarShiftLeftOp>,
+                 ConvertArithBinOp<mlir::arith::AddIOp, cggi::AddOp>,
+                 ConvertArithBinOp<mlir::arith::MulIOp, cggi::MulOp>,
+                 ConvertArithBinOp<mlir::arith::MaxSIOp, cggi::MaxOp>,
+                 ConvertArithBinOp<mlir::arith::MinSIOp, cggi::MinOp>,
+                 ConvertArithBinOp<mlir::arith::MaxUIOp, cggi::MaxOp>,
+                 ConvertArithBinOp<mlir::arith::MinUIOp, cggi::MinOp>,
+                 ConvertBinOp<mlir::arith::XOrIOp, cggi::XorOp>,
+                 ConvertAny<memref::LoadOp>, ConvertAllocOp,
+                 ConvertAny<memref::DeallocOp>, ConvertAny<memref::SubViewOp>,
+                 ConvertAny<memref::CopyOp>, ConvertAny<memref::StoreOp>,
+                 ConvertAny<tensor::DimOp>, ConvertAny<tensor::CastOp>,
+                 ConvertAny<tensor::ConcatOp>,
+                 ConvertAny<bufferization::AllocTensorOp>,
+                 ConvertAny<linalg::YieldOp>, ConvertAny<linalg::GenericOp>,
+                 ConvertAny<linalg::FillOp>, ConvertAny<affine::AffineStoreOp>,
+                 ConvertAny<affine::AffineLoadOp> >(typeConverter, context);
 
     addStructuralConversionPatterns(typeConverter, patterns, target);
 

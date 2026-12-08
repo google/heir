@@ -12,6 +12,9 @@ def {{ dialect_name }}_Dialect : Dialect {
   }];
 
   let cppNamespace = "::mlir::heir::{{ dialect_namespace }}";
+
+  let useDefaultOperationRegistration = {{ 1 if enable_ops else 0 }};
+  let hasInitializer = {{ 1 if (enable_attributes or enable_types) else 0 }};
 }
 
 #endif  // LIB_DIALECT_{{ dialect_name | upper }}_IR_{{ dialect_name | upper }}DIALECT_TD_

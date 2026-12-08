@@ -4,13 +4,13 @@
 #key = #lwe.key<>
 #ring_f64_1_x8 = #polynomial.ring<coefficientType = f64, polynomialModulus = <1 + x**8>>
 #ring_i32_1_x8 = #polynomial.ring<coefficientType = i32, polynomialModulus = <1 + x**8>>
-#ciphertext_space = #lwe.ciphertext_space<ring = #ring_i32_1_x8, encryption_type = mix>
-#ciphertext_space_D3 = #lwe.ciphertext_space<ring = #ring_i32_1_x8, encryption_type = mix, size = 3>
+#ciphertext_space = #lwe.ciphertext_space<ring = #ring_i32_1_x8, encryption_type = ckks>
+#ciphertext_space_D3 = #lwe.ciphertext_space<ring = #ring_i32_1_x8, encryption_type = ckks, size = 3>
 #modulus_chain = #lwe.modulus_chain<elements = <1095233372161 : i64>, current = 0>
 #modulus_chain_L2 = #lwe.modulus_chain<elements = <1095233372161 : i64, 1032955396097 : i64>, current = 1>
-!ct_L1 = !lwe.lwe_ciphertext<plaintext_space = <ring = #ring_f64_1_x8, encoding = #inverse_canonical_encoding>, ciphertext_space = #ciphertext_space, key = #key, modulus_chain = #modulus_chain>
-!ct_L2 = !lwe.lwe_ciphertext<plaintext_space = <ring = #ring_f64_1_x8, encoding = #inverse_canonical_encoding>, ciphertext_space = #ciphertext_space, key = #key, modulus_chain = #modulus_chain_L2>
-!ct_L2_D3 = !lwe.lwe_ciphertext<plaintext_space = <ring = #ring_f64_1_x8, encoding = #inverse_canonical_encoding>, ciphertext_space = #ciphertext_space_D3, key = #key, modulus_chain = #modulus_chain_L2>
+!ct_L1 = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ciphertext_space, key = #key, modulus_chain = #modulus_chain>
+!ct_L2 = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ciphertext_space, key = #key, modulus_chain = #modulus_chain_L2>
+!ct_L2_D3 = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ciphertext_space_D3, key = #key, modulus_chain = #modulus_chain_L2>
 !pt = !lwe.lwe_plaintext<plaintext_space = <ring = #ring_f64_1_x8, encoding = #inverse_canonical_encoding>>
 
 // CHECK: def test_add(
@@ -76,7 +76,7 @@ func.func @test_rescale(%ctx: !jaxiteword.crypto_context<>, %ct: !ct_L2) -> !ct_
 // CHECK: .he_rot[
 // CHECK-SAME: ].rotate(
 func.func @test_rotate(%ctx: !jaxiteword.crypto_context<>, %ct: !ct_L1, %ek: !jaxiteword.eval_key<>) -> !ct_L1 {
-  %out = jaxiteword.rot %ctx, %ct, %ek {index = 2 : i64} : (!jaxiteword.crypto_context<>, !ct_L1, !jaxiteword.eval_key<>) -> !ct_L1
+  %out = jaxiteword.rot %ctx, %ct, %ek <index = 2> : (!jaxiteword.crypto_context<>, !ct_L1, !jaxiteword.eval_key<>) -> !ct_L1
   return %out : !ct_L1
 }
 
@@ -131,18 +131,18 @@ func.func @test_floor_div_si(%lhs: i32, %rhs: i32) -> i32 {
 // CHECK-NOT: "evaluation_key":
 // CHECK: {{.*}} = ckks.CKKSContext(params)
 func.func @test_gen_params() -> !jaxiteword.crypto_context<> {
-  %ctx = jaxiteword.gen_params {
-    degree = 8192 : i64,
-    numSlots = 4096 : i64,
-    scalingFactor = 563019763943521.0 : f64,
-    qTowers = array<i64: 1, 2>,
-    pTowers = array<i64: 3>,
-    batch = 1 : i32,
-    r = 4 : i32,
-    c = 4 : i32,
-    dnum = 3 : i32,
-    compositeDegree = 1 : i32
-  } : () -> !jaxiteword.crypto_context<>
+  %ctx = jaxiteword.gen_params <
+    degree = 8192,
+    numSlots = 4096,
+    scalingFactor = 563019763943521.0,
+    qTowers = [1, 2],
+    pTowers = [3],
+    batch = 1,
+    r = 4,
+    c = 4,
+    dnum = 3,
+    compositeDegree = 1
+  > : () -> !jaxiteword.crypto_context<>
   return %ctx : !jaxiteword.crypto_context<>
 }
 
@@ -159,12 +159,12 @@ func.func @test_program_initialization(
     %pk: !jaxiteword.public_key<>,
     %sk: !jaxiteword.private_key<>,
     %ek: !jaxiteword.eval_key<>) {
-  jaxiteword.program_initialization %ctx, %pk, %sk, %ek {
-    totalRotationIndices = array<i64: 1, 2>,
-    dnum = 3 : i32,
-    r = 4 : i32,
-    c = 4 : i32,
-    batch = 1 : i32
-  } : (!jaxiteword.crypto_context<>, !jaxiteword.public_key<>, !jaxiteword.private_key<>, !jaxiteword.eval_key<>) -> ()
+  jaxiteword.program_initialization %ctx, %pk, %sk, %ek <
+    totalRotationIndices = [1, 2],
+    dnum = 3,
+    r = 4,
+    c = 4,
+    batch = 1
+  > : (!jaxiteword.crypto_context<>, !jaxiteword.public_key<>, !jaxiteword.private_key<>, !jaxiteword.eval_key<>) -> ()
   return
 }

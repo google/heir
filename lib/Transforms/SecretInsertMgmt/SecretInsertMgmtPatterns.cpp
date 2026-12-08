@@ -1,6 +1,7 @@
 #include "lib/Transforms/SecretInsertMgmt/SecretInsertMgmtPatterns.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 
 #include "lib/Analysis/LevelAnalysis/LevelAnalysis.h"
@@ -242,6 +243,11 @@ LogicalResult MatchCrossLevel<Op>::matchAndRewrite(
       if (resultLevelState.isMaxLevel()) {
         managed =
             mgmt::LevelReduceMinOp::create(rewriter, op.getLoc(), managed);
+      } else if (!canEmitAdjustScale) {
+        auto resultLevel = resultLevelState.getInt();
+        auto level = levelState.getInt();
+        managed = mgmt::LevelReduceOp::create(rewriter, op.getLoc(), managed,
+                                              resultLevel - level);
       } else {
         auto resultLevel = resultLevelState.getInt();
         auto level = levelState.getInt();
@@ -313,7 +319,7 @@ LogicalResult MatchCrossMulDepth<Op>::matchAndRewrite(
 
   // for one operand being mulResult and another not,
   // we should match their scale by adding one adjust scale op
-  for (auto i = 0; i < secretOperands.size(); i++) {
+  for (size_t i = 0; i < secretOperands.size(); i++) {
     auto* operand = secretOperands[i];
     auto mulDepth = mulDepths[i];
     if (!mulDepth) {

@@ -16,8 +16,8 @@
 !pt = !lwe.lwe_plaintext<plaintext_space = #plaintext_space>
 #ciphertext_space_L1_ = #lwe.ciphertext_space<ring = #ring_rns_L1_1_x1024_, encryption_type = lsb>
 #ciphertext_space_L1_D3_ = #lwe.ciphertext_space<ring = #ring_rns_L1_1_x1024_, encryption_type = lsb, size = 3>
-!ct = !lwe.lwe_ciphertext<plaintext_space = #plaintext_space, ciphertext_space = #ciphertext_space_L1_, key = #key, modulus_chain = #modulus_chain_L5_C1_>
-!ct_D3 = !lwe.lwe_ciphertext<plaintext_space = #plaintext_space, ciphertext_space = #ciphertext_space_L1_D3_, key = #key, modulus_chain = #modulus_chain_L5_C1_>
+!ct = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ciphertext_space_L1_, key = #key, modulus_chain = #modulus_chain_L5_C1_>
+!ct_D3 = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ciphertext_space_L1_D3_, key = #key, modulus_chain = #modulus_chain_L5_C1_>
 
 //CHECK: import params
 //CHECK: import evaluator
@@ -40,15 +40,13 @@ module {
     %mul = ckks.mul %x, %y  : (!ct, !ct) -> !ct_D3
     // CHECK: stats += evaluator.multiply([[CT]], scheme_params.arch_param)
     // CHECK:  [[CT5:ct[0-9]+]] = [[CT]]
-    %relin = ckks.relinearize %mul  {
-      from_basis = array<i32: 0, 1, 2>, to_basis = array<i32: 0, 1>
-    }: (!ct_D3) -> !ct
+    %relin = ckks.relinearize %mul <from_basis = [0, 1, 2], to_basis = [0, 1]> : (!ct_D3) -> !ct
     // CHECK: stats += evaluator.key_switch([[CT5]], scheme_params.fresh_ctxt, scheme_params.arch_param)
     // CHECK:  [[CT6:ct[0-9]+]] = [[CT5]]
     %mul_again = ckks.mul %relin, %x  : (!ct, !ct) -> !ct_D3
     // CHECK: stats += evaluator.multiply([[CT6]], scheme_params.arch_param)
     // CHECK:  [[CT7:ct[0-9]+]] = [[CT6]]
-    %rot = ckks.rotate %x { static_shift = 4 } : !ct
+    %rot = ckks.rotate %x <static_shift = 4> : !ct
     // CHECK: stats += evaluator.rotate([[CT]], scheme_params.arch_param)
     // CHECK:  [[CT8:ct[0-9]+]] = [[CT]]
     %add_plain = ckks.add_plain %x, %z : (!ct, !pt) -> !ct

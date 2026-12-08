@@ -55,12 +55,14 @@ class LWE_EncodingAttrWithScalingParam<string attrName, string attrMnemonic, lis
   let assemblyFormat = "`<` struct(params) `>`";
 
   let parameters = (ins
-    "int64_t":$scaling_factor
+    AttrParameter<"int64_t",
+      "The factor by which each cleartext scalar is multiplied before being "
+      "rounded to the nearest integer and encoded.">:$scaling_factor
   );
 }
 
 def LWE_ConstantCoefficientEncoding
-  : LWE_EncodingAttrWithScalingParam<"ConstantCoefficientEncoding", "constant_coefficient_encoding"> {
+  : LWE_EncodingAttrForLWE<"ConstantCoefficientEncoding", "constant_coefficient_encoding"> {
   let summary = "An encoding of a scalar in the constant coefficient";
   let description = [{
     An encoding of a single scalar into the constant coefficient of the plaintext.
@@ -69,15 +71,30 @@ def LWE_ConstantCoefficientEncoding
     used to encode scalar LWE ciphertexts where the plaintext space is viewed
     as a polynomial ring modulo `x`.
 
-    The scalar is first multiplied by the `scaling_factor` and then rounded to
-    the nearest integer before encoding into the plaintext coefficient.
+    For scalar LWE (CGGI) ciphertexts, `plaintext_bits` optionally records the
+    plaintext bit width (with `0` meaning unset).
 
     Example:
 
     ```
     #coeff_encoding = #lwe.constant_coefficient_encoding<scaling_factor=10000>
+    #cggi_encoding = #lwe.constant_coefficient_encoding<scaling_factor=268435456, plaintext_bits=4>
     ```
   }];
+
+  let parameters = (ins
+    AttrParameter<"int64_t",
+      "The factor by which each cleartext scalar is multiplied before being "
+      "rounded to the nearest integer and encoded.">:$scaling_factor,
+    DefaultValuedParameter<"unsigned", "0",
+      "plaintext bit width for scalar LWE (CGGI); 0 = unset">:$plaintext_bits
+  );
+
+  let builders = [
+    AttrBuilder<(ins "int64_t":$scaling_factor), [{
+      return $_get($_ctxt, scaling_factor, 0u);
+    }]>
+  ];
 }
 
 def LWE_CoefficientEncoding
@@ -87,9 +104,6 @@ def LWE_CoefficientEncoding
     A coefficient encoding of a list of integers asserts that the coefficients
     of the polynomials contain the integers, with the same semantics as
     `constant_coefficient_encoding` for per-coefficient encodings.
-
-    A `scaling_factor` is optionally applied on the scalar when converting from
-    a rounded floating point to an integer.
 
     Example:
 
@@ -183,9 +197,6 @@ def LWE_FullCRTPackingEncoding
     of slots equals the degree of `f(x)`. This happens when `q` is prime and `q
     = 1 mod n`.
 
-    A `scaling_factor` is optionally applied on the scalar when converting from
-    a rounded floating point to an integer.
-
     Example:
 
     ```
@@ -201,27 +212,25 @@ def AnyPlaintextEncodingAttr : AnyAttrOf<[LWE_ConstantCoefficientEncoding, LWE_C
 def LWE_PlaintextSpaceAttr : AttrDef<LWE_Dialect, "PlaintextSpace"> {
   let mnemonic = "plaintext_space";
   let description = [{
-    An attribute describing the plaintext space and the transformation from
-    application data to plaintext space of an FHE scheme.
+    An attribute describing the plaintext space and encoding of an
+    `!lwe.lwe_plaintext` value.
 
     The plaintext space information is the ring structure, which contains the
     plaintext modulus $t$, which may be a power of two in the case of CGGI
-    ciphertexts, or a prime power for RLWE. LWE ciphertexts use the
-    ideal polynomial of degree 1 $x$. The plaintext modulus used in LWE-based
+    plaintexts, or a prime power for RLWE. Scalar LWE plaintexts use the
+    ideal polynomial of degree 1, $x$. The plaintext modulus used in LWE-based
     CGGI plaintexts describes the full message space $\mathbb{Z}_p$ including
     the padding bits.
 
-    For RLWE schemes, this will include the type of encoding of application data
-    integers to a plaintext space `Z_p[X]/X^N + 1`. This may be a constant
-    coefficient encoding, CRT-based packing for SIMD semantics, or other slot
-    packing. When using full CRT packing, the ring must split into linear
-    factors. The CKKS scheme will also include attributes describing the complex
-    encoding, including the scaling factor, which will change after
-    multiplication and rescaling.
+    For RLWE schemes, this includes the encoding of application data to a
+    plaintext space `Z_p[X]/X^N + 1`, such as constant coefficient encoding,
+    CRT-based packing for SIMD semantics, or CKKS inverse canonical encoding.
+    When using full CRT packing, the ring must split into linear factors.
   }];
 
   let parameters = (ins
-    "::mlir::heir::polynomial::RingAttr":$ring,
+    AttrParameter<"::mlir::heir::polynomial::RingAttr",
+      "The plaintext ring, whose coefficient type determines the plaintext modulus $t$.">:$ring,
     AnyPlaintextEncodingAttr:$encoding
   );
 
@@ -241,15 +250,16 @@ def LWE_KeyAttr : AttrDef<LWE_Dialect, "Key"> {
     a ciphertext $c = (c_0(x), c_1(x))$ is performed by computing the inner
     product $(c_0(x), c_1(x)) \cdot (1, s(x))$ then the key is $(1, s(x))$.
 
-    The `slot_index` describes the key after using a Galois automorphism to
-    rotate the plaintext slots by `slot_index`. This will correspond to an
-    action $\phi_k: x \rightarrow x^k$ for some `k` that depends on the
-    structure of the Galois group for the chosen scheme parameters. The
-    corresponding key will have a new basis $(1, s(x^(k)))$.
+    Rotating the plaintext slots by `slot_index` using a Galois automorphism
+    will correspond to an action $\phi_k: x \rightarrow x^k$ for some `k` that
+    depends on the structure of the Galois group for the chosen scheme
+    parameters. The corresponding key will have a new basis $(1, s(x^(k)))$.
   }];
 
   let parameters = (ins
-    DefaultValuedParameter<"int", "0">:$slot_index
+    DefaultValuedParameter<"int", "0",
+      "The number of slots the plaintext has been rotated by (via a Galois "
+      "automorphism) relative to the original key.">:$slot_index
   );
 
   let assemblyFormat = "`<` struct(params) `>`";
@@ -259,9 +269,22 @@ def LWE_KeyAttr : AttrDef<LWE_Dialect, "Key"> {
 def LWE_EncryptionTypeEnum : I32EnumAttr<"LweEncryptionType", "An enum attribute representing an encryption method", [
   I32EnumAttrCase<"msb", 0>,
   I32EnumAttrCase<"lsb", 1>,
-  I32EnumAttrCase<"mix", 2>
+  I32EnumAttrCase<"ckks", 2>
 ]> {
     let cppNamespace = "::mlir::heir::lwe";
+    let description = [{
+      Describes how the (already encoded) plaintext polynomial `m` and the
+      encryption noise `e` are combined in a ciphertext, i.e., what
+      `c_0 + c_1 * s` decrypts to:
+
+      - `lsb` (BGV): `m + t * e`, the message is in the least significant
+        bits and the noise is scaled by the plaintext modulus `t`.
+      - `msb` (BFV): `floor(Q/t) * m + e`, the message is scaled to the most
+        significant bits at encryption time and the noise is unscaled.
+      - `ckks` (CKKS): `m + e`, neither is scaled at encryption time. The
+        message is scaled by the CKKS scaling factor during encoding, so the
+        noise sits in the least significant bits below it.
+    }];
 }
 
 def LWE_CiphertextSpaceAttr : AttrDef<LWE_Dialect, "CiphertextSpace", [OpAsmAttrInterface]> {
@@ -301,21 +324,20 @@ def LWE_CiphertextSpaceAttr : AttrDef<LWE_Dialect, "CiphertextSpace", [OpAsmAttr
     #ring = #polynomial.ring<coefficientType = i32, polynomialModulus = <1 + x**1024>>
     #ciphertext_space = #lwe.ciphertext_space<ring = #ring, encryption_type = lsb>
     ```
-
-    The ciphertext encoding info is used to describe the way the plaintext data
-    is encoded into the ciphertext (in the MSB, LSB, or mixed).
-
-    The `size` parameter is used to describe the number of polynomials
-    comprising the ciphertext. This is typically 2 for RLWE ciphertexts that
-    are made up of an $(a, b)$ pair and greater than 2 for LWE instances. For
-    example, after an RLWE multiplication of two size 2 ciphertexts,
-    the ciphertext's size will be 3.
   }];
 
   let parameters = (ins
-    "::mlir::heir::polynomial::RingAttr":$ring,
-    "::mlir::heir::lwe::LweEncryptionType":$encryption_type,
-    DefaultValuedParameter<"unsigned", "2">:$size
+    AttrParameter<"::mlir::heir::polynomial::RingAttr",
+      "The ring that the ciphertext elements belong to; its coefficient type "
+      "describes the semantics of the ciphertext coefficients.">:$ring,
+    AttrParameter<"::mlir::heir::lwe::LweEncryptionType",
+      "Describes how the plaintext data is encoded into the ciphertext (see "
+      "`LweEncryptionType`).">:$encryption_type,
+    DefaultValuedParameter<"unsigned", "2",
+      "The number of polynomials comprising the ciphertext. This is typically 2 "
+      "for RLWE ciphertexts that are made up of an $(a, b)$ pair and greater "
+      "than 2 for LWE instances. For example, after an RLWE multiplication of "
+      "two size 2 ciphertexts, the ciphertext's size will be 3.">:$size
   );
 
   let assemblyFormat = "`<` struct(params) `>`";
@@ -346,8 +368,8 @@ def LWE_ModulusChainAttr : AttrDef<LWE_Dialect, "ModulusChain", [OpAsmAttrInterf
   }];
 
   let parameters = (ins
-    ArrayRefParameter<"mlir::IntegerAttr">:$elements,
-    "int":$current
+    ArrayRefParameter<"mlir::IntegerAttr", "The moduli in the modulus chain.">:$elements,
+    AttrParameter<"int", "The index into `elements` of the current (last active) modulus.">:$current
   );
 
   let assemblyFormat = "`<` `elements` `=` `<` $elements `>``,` `current` `=` $current `>`";

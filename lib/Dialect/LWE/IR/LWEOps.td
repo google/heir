@@ -23,7 +23,7 @@ class HasEncoding<
     "the first arg's type's encoding matches the given encoding",
     CPred<
       comparator # "(" #
-      "::llvm::cast<lwe::" # ty # ">(getElementTypeOrSelf($" # encodingHolder # ".getType())).getPlaintextSpace().getEncoding(), " #
+      "::mlir::heir::lwe::getTypeEncoding(::llvm::cast<lwe::" # ty # ">(getElementTypeOrSelf($" # encodingHolder # ".getType()))), " #
       "$" # encoding # ")"
     >
   >;
@@ -33,13 +33,14 @@ class EncodingsMatch<
   string ty1,
   string encodingHolder2,
   string ty2,
-  string comparator = "std::equal_to<>()"
+  string comparator = "::mlir::heir::lwe::areEncodingsCompatible"
 > : PredOpTrait<
     "the first arg's type's encoding matches the given encoding",
     CPred<
       comparator # "(" #
-      "::llvm::cast<lwe::" # ty1 # ">(getElementTypeOrSelf($" # encodingHolder1 # ".getType())).getPlaintextSpace().getEncoding(), " #
-      "::llvm::cast<lwe::" # ty2 # ">(getElementTypeOrSelf($" # encodingHolder2 # ".getType())).getPlaintextSpace().getEncoding())"
+      "::mlir::heir::lwe::getTypeEncoding(::llvm::cast<lwe::" # ty1 # ">(getElementTypeOrSelf($" # encodingHolder1 # ".getType()))), " #
+      "::mlir::heir::lwe::getTypeEncoding(::llvm::cast<lwe::" # ty2 # ">(getElementTypeOrSelf($" # encodingHolder2 # ".getType())))" #
+      ")"
     >
   >;
 
@@ -52,6 +53,17 @@ class KeyAndCiphertextMatch<
       comparator # "(" #
       "::llvm::cast<lwe::" # ty1 # ">($" # v1 # ".getType()).getRing(), " #
       "::llvm::cast<lwe::" # ty2 # ">($" # v2 # ".getType()).getCiphertextSpace().getRing())"
+    >
+  >;
+
+
+class KeyRingsMatch<
+  string v1, string ty1, string v2, string ty2
+> : PredOpTrait<
+    "the keys' rings match",
+    CPred<
+      "::llvm::cast<lwe::" # ty1 # ">($" # v1 # ".getType()).getRing() == " #
+      "::llvm::cast<lwe::" # ty2 # ">($" # v2 # ".getType()).getRing()"
     >
   >;
 
@@ -101,7 +113,7 @@ def LWE_EncodeOp : LWE_Op<"encode", [PlaintextEncodeOpInterface]> {
   );
 
   let results = (outs LWEPlaintext:$output);
-  let assemblyFormat = "$input attr-dict `:` qualified(type($input)) `to` qualified(type($output))";
+  let assemblyFormat = "$input prop-dict attr-dict `:` qualified(type($input)) `to` qualified(type($output))";
   let hasVerifier = 1;
 }
 
@@ -122,26 +134,26 @@ def LWE_AddOp : LWE_BinOp<"add", [SameOperandsAndResultType,Commutative]> {
   let summary = "Add two LWE ciphertexts";
 }
 
-def LWE_RAddOp : LWE_BinOp<"radd", [SameOperandsAndResultRings, SameOperandsAndResultPlaintextTypes, InferTypeOpAdaptor, Commutative]> {
+def LWE_RAddOp : LWE_BinOp<"radd", [SameOperandsAndResultRings, SameOperandsAndResultEncodings, InferTypeOpAdaptor, Commutative]> {
   let summary = "Add two RLWE ciphertexts";
   let assemblyFormat = [{
     operands attr-dict `:` functional-type(operands, results)
   }];
 }
 
-def LWE_RAddPlainOp : LWE_CiphertextPlaintextOp<"radd_plain", [Commutative, SameOperandsAndResultPlaintextTypes, InferTypeOpAdaptor]> {
+def LWE_RAddPlainOp : LWE_CiphertextPlaintextOp<"radd_plain", [Commutative, SameOperandsAndResultEncodings, InferTypeOpAdaptor]> {
   let summary = "Addition between RLWE ciphertext-plaintext";
   let hasCanonicalizer = 1;
 }
 
-def LWE_RSubOp : LWE_BinOp<"rsub", [SameOperandsAndResultRings, SameOperandsAndResultPlaintextTypes, InferTypeOpAdaptor]> {
+def LWE_RSubOp : LWE_BinOp<"rsub", [SameOperandsAndResultRings, SameOperandsAndResultEncodings, InferTypeOpAdaptor]> {
   let summary = "Subtract two RLWE ciphertexts";
   let assemblyFormat = [{
     operands attr-dict `:` functional-type(operands, results)
   }];
 }
 
-def LWE_RSubPlainOp : LWE_CiphertextPlaintextOp<"rsub_plain", [SameOperandsAndResultPlaintextTypes]> {
+def LWE_RSubPlainOp : LWE_CiphertextPlaintextOp<"rsub_plain", [SameOperandsAndResultEncodings]> {
   let summary = "Subtraction between RLWE ciphertext-plaintext";
 }
 
@@ -226,7 +238,7 @@ def LWE_RLWEEncodeOp : LWE_Op<"rlwe_encode", [
   );
 
   let results = (outs LWEPlaintextLike:$output);
-  let assemblyFormat = "$input attr-dict `:` qualified(type($input)) `->` qualified(type($output))";
+  let assemblyFormat = "$input prop-dict attr-dict `:` qualified(type($input)) `->` qualified(type($output))";
   let hasVerifier = true;
 }
 
@@ -240,7 +252,7 @@ def LWE_RLWEDecodeOp : LWE_Op<"rlwe_decode", [HasEncoding<"input", "encoding", "
   );
 
   let results = (outs SignlessIntegerOrFloatLike:$output);
-  let assemblyFormat = "$input attr-dict `:` qualified(type($input)) `->` qualified(type($output))";
+  let assemblyFormat = "$input prop-dict attr-dict `:` qualified(type($input)) `->` qualified(type($output))";
 
   // Verify that the expected output type and the encoding are compatible.
   let hasVerifier = true;
@@ -276,6 +288,99 @@ def LWE_RLWEDecryptOp : LWE_Op<"rlwe_decrypt", [
   let results = (outs LWEPlaintext:$output);
 }
 
+// Key generation ops sample fresh randomness, so unlike other LWE ops they are
+// not Pure: two identical key generation ops must not be merged by CSE. Their
+// results are marked as allocated so that an unused key can still be removed
+// as dead code.
+class LWE_KeyGenOp<string mnemonic, Type resultType, list<Trait> traits = []> :
+        Op<LWE_Dialect, mnemonic, traits> {
+  let cppNamespace = "::mlir::heir::lwe";
+  let results = (outs Res<resultType, "", [MemAlloc]>:$output);
+  let assemblyFormat = [{
+    operands prop-dict attr-dict `:` functional-type(operands, results)
+  }];
+}
+
+def LWE_GenSecretKeyOp : LWE_KeyGenOp<"gen_secret_key", LWESecretKey> {
+  let summary = "Generate an RLWE secret key";
+  let description = [{
+    Generates a secret key `s`, a polynomial in the ring of the result type
+    whose coefficients are sampled uniformly from `{-1, 0, 1}`.
+
+    Example:
+
+    ```mlir
+    %sk = lwe.gen_secret_key : () -> !sk
+    ```
+  }];
+
+  let arguments = (ins);
+}
+
+def LWE_GenPublicKeyOp : LWE_KeyGenOp<"gen_public_key", LWEPublicKey, [
+    KeyRingsMatch<"secret_key", "LWESecretKeyType", "output", "LWEPublicKeyType">]> {
+  let summary = "Generate an RLWE public key from a secret key";
+  let description = [{
+    Generates a public key `(b, a) = (-a * s + e, a)` for the secret key `s`,
+    where `a` is sampled uniformly from the ring `R_Q` and `e` is sampled from
+    a discrete Gaussian distribution. This is a secret-key encryption of zero.
+
+    For BGV (`lsb` encryption), the noise must be a multiple of the plaintext
+    modulus `t`, so that encrypting with the public key yields noise that is a
+    multiple of `t`. Set `plaintext_modulus` to `t` to generate
+    `(-a * s + t * e, a)`. For CKKS, omit it.
+
+    Example:
+
+    ```mlir
+    %pk = lwe.gen_public_key %sk : (!sk) -> !pk
+    %pk_bgv = lwe.gen_public_key %sk <plaintext_modulus = 65537> : (!sk) -> !pk
+    ```
+  }];
+
+  let arguments = (ins
+    LWESecretKey:$secret_key,
+    OptionalAttr<I64Attr>:$plaintext_modulus
+  );
+  let hasVerifier = 1;
+}
+
+def LWE_GenRelinKeyOp : LWE_KeyGenOp<"gen_relin_key",
+    RankedTensorOf<[LWECiphertext], [HasAnyRankOfPred<[1]>, HasStaticShapePred],
+                   "statically shaped 1D tensor">> {
+  let summary = "Generate a relinearization key from a secret key";
+  let description = [{
+    Generates a relinearization key for the secret key `s`: a key-switching
+    key that encrypts `s^2` under `s`, for use as the `keySwitchingKey` of
+    `ckks.relinearize` and `lwe.key_switch_inner`.
+
+    The key uses hybrid key switching. Let the secret key's ring have RNS
+    basis `Q = q_0 * ... * q_{l-1}`, and let the result's ciphertexts have RNS
+    basis `QP`, which is `Q` followed by the key-switching primes
+    `P = p_0 * ... * p_{k-1}`. `Q` is partitioned into `d = ceil(l / k)` digits
+    of `k` consecutive primes each (the last digit may be shorter), matching
+    the decomposition in the lowering of `lwe.key_switch_inner`. The `i`-th
+    element of the result is
+
+    ```
+    (-a_i * s + e_i + P * g_i * s^2, a_i)  mod QP
+    ```
+
+    where `a_i` is sampled uniformly from `R_QP`, `e_i` is sampled from a
+    discrete Gaussian distribution, and `g_i = Q_i * (Q_i^{-1} mod D_i)` for
+    the product `D_i` of the primes in digit `i` and `Q_i = Q / D_i`.
+
+    Example:
+
+    ```mlir
+    %rlk = lwe.gen_relin_key %sk : (!sk) -> tensor<2x!ksk_ct>
+    ```
+  }];
+
+  let arguments = (ins LWESecretKey:$secret_key);
+  let hasVerifier = 1;
+}
+
 def LWE_ExtractCoeffOp : LWE_Op<"extract_coeff", [Pure, DeclareOpInterfaceMethods<InferTypeOpInterface, ["inferReturnTypes"]>]> {
   let summary = "Extract a ciphertext component";
   let description = [{
@@ -291,7 +396,7 @@ def LWE_ExtractCoeffOp : LWE_Op<"extract_coeff", [Pure, DeclareOpInterfaceMethod
     LWERingElt:$output
   );
   let hasVerifier = 1;
-  let assemblyFormat = "$value attr-dict `:` type($value)";
+  let assemblyFormat = "$value prop-dict attr-dict `:` type($value)";
 }
 
 def LWE_FromCoeffsOp : LWE_Op<"from_coeffs", [Pure]> {
@@ -329,7 +434,7 @@ def LWE_ExtractSliceOp : LWE_Op<"extract_slice", [Pure, DeclareOpInterfaceMethod
   let results = (outs
     LWERingElt:$output
   );
-  let assemblyFormat = "$input attr-dict `:` type($input) `->` type($output)";
+  let assemblyFormat = "$input prop-dict attr-dict `:` type($input) `->` type($output)";
   let hasVerifier = 1;
 }
 
@@ -347,7 +452,7 @@ def LWE_ConvertBasisOp : LWE_Op<"convert_basis", [Pure, DeclareOpInterfaceMethod
   let results = (outs
     LWERingElt:$output
   );
-  let assemblyFormat = "$value attr-dict `:` type($value) `->` type($output)";
+  let assemblyFormat = "$value prop-dict attr-dict `:` type($value) `->` type($output)";
 }
 
 def LWE_ModDownOp : LWE_Op<"mod_down", [Pure, DeclareOpInterfaceMethods<InferTypeOpInterface, ["inferReturnTypes"]>]> {
@@ -363,7 +468,7 @@ def LWE_ModDownOp : LWE_Op<"mod_down", [Pure, DeclareOpInterfaceMethods<InferTyp
       TypeAttr:$targetBasis
   );
   let results = (outs LWECiphertext:$output);
-  let assemblyFormat = "$input attr-dict `:` type($input) `->` type($output)";
+  let assemblyFormat = "$input prop-dict attr-dict `:` type($input) `->` type($output)";
   let hasVerifier = 1;
 }
 

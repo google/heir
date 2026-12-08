@@ -36,8 +36,8 @@ LogicalResult RNSType::verify(
   };
 
   size_t numTypes = basisTypes.size();
-  for (auto i = 0; i != numTypes; ++i) {
-    for (auto j = i + 1; j != numTypes; ++j) {
+  for (size_t i = 0; i != numTypes; ++i) {
+    for (size_t j = i + 1; j != numTypes; ++j) {
       auto resI = getInterface(basisTypes[i]);
       if (failed(resI)) {
         return resI;
@@ -54,6 +54,13 @@ LogicalResult RNSType::verify(
     return emitError() << "RNS type has incompatible basis types";
   }
   return success();
+}
+
+bool RNSType::isPrefixOf(RNSType other) const {
+  ArrayRef<Type> basis = getBasisTypes();
+  ArrayRef<Type> otherBasis = other.getBasisTypes();
+  return basis.size() <= otherBasis.size() &&
+         otherBasis.take_front(basis.size()) == basis;
 }
 
 Type RNSType::getLoweringType() const {

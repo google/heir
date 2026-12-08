@@ -33,7 +33,7 @@ class CKKS_CiphertextPlaintextOp<string mnemonic, list<Trait> traits = []>
 }
 
 def CKKS_AddOp : CKKS_Op<"add", [ElementwiseMappable, Commutative, SameOperandsAndResultRings,
-    SameOperandsAndResultPlaintextTypes, InferTypeOpAdaptor]> {
+    SameOperandsAndResultEncodings, InferTypeOpAdaptor]> {
   let summary = "Addition operation between ciphertexts.";
 
   let arguments = (ins
@@ -47,13 +47,13 @@ def CKKS_AddOp : CKKS_Op<"add", [ElementwiseMappable, Commutative, SameOperandsA
 }
 
 def CKKS_AddPlainOp : CKKS_CiphertextPlaintextOp<"add_plain", [ElementwiseMappable, AllCiphertextTypesMatch,
-      SameOperandsAndResultPlaintextTypes, Commutative, InferTypeOpAdaptor]> {
+      SameOperandsAndResultEncodings, Commutative, InferTypeOpAdaptor]> {
   let summary = "Addition operation between ciphertext-plaintext.";
   let hasCanonicalizer = 1;
 }
 
 def CKKS_SubOp : CKKS_Op<"sub", [ElementwiseMappable, SameOperandsAndResultRings,
-    SameOperandsAndResultPlaintextTypes, InferTypeOpAdaptor]> {
+    SameOperandsAndResultEncodings, InferTypeOpAdaptor]> {
   let summary = "Subtraction operation between ciphertexts.";
 
   let arguments = (ins
@@ -67,7 +67,7 @@ def CKKS_SubOp : CKKS_Op<"sub", [ElementwiseMappable, SameOperandsAndResultRings
 }
 
 def CKKS_SubPlainOp : CKKS_CiphertextPlaintextOp<"sub_plain", [ElementwiseMappable, AllCiphertextTypesMatch,
-      SameOperandsAndResultPlaintextTypes, InferTypeOpAdaptor]> {
+      SameOperandsAndResultEncodings, InferTypeOpAdaptor]> {
   let summary = "Subtraction operation between ciphertext-plaintext.";
 }
 
@@ -111,11 +111,35 @@ def CKKS_RotateOp : CKKS_Op<"rotate", [
   );
 
   let hasVerifier = 1;
-  let assemblyFormat = "$input (`,` $dynamic_shift^ `:` type($dynamic_shift))? attr-dict `:` qualified(type($input))" ;
+  let assemblyFormat = "$input (`,` $dynamic_shift^ `:` type($dynamic_shift))? prop-dict attr-dict `:` qualified(type($input))" ;
 }
 
 def CKKS_NegateOp : CKKS_Op<"negate", [ElementwiseMappable, SameOperandsAndResultType, Involution]> {
   let summary = "Negate the coefficients of the ciphertext.";
+
+  let arguments = (ins
+    LWECiphertextLike:$input
+  );
+
+  let results = (outs
+    LWECiphertextLike:$output
+  );
+
+  let assemblyFormat = "operands attr-dict `:` qualified(type($output))" ;
+}
+
+def CKKS_ConjugateOp : CKKS_Op<"conjugate", [
+  ElementwiseMappable,
+  SameOperandsAndResultType,
+  Involution,
+  HasCiphertextSpaceSize<["input"], 2>
+]> {
+  let summary = "Complex conjugate the slots of a CKKS ciphertext.";
+  let description = [{
+    Applies the Galois automorphism `X -> X^(-1) mod (X^N + 1)` (index `2N - 1`)
+    followed by key-switching to replace each encoded complex slot value `z_j`
+    with its complex conjugate `conj(z_j)`.
+  }];
 
   let arguments = (ins
     LWECiphertextLike:$input
@@ -168,7 +192,7 @@ def CKKS_RelinearizeOp : CKKS_Op<"relinearize", [
   // different type signatures because... well mlir-tblgen just doesn't do
   // optional stuff well.
   let assemblyFormat = [{
-    $input (`,` $keySwitchingKey^)? attr-dict `:` functional-type(operands, results)
+    $input (`,` $keySwitchingKey^)? prop-dict attr-dict `:` functional-type(operands, results)
   }];
 }
 
@@ -185,12 +209,12 @@ def CKKS_RescaleOp : CKKS_Op<"rescale", [ElementwiseMappable, ReducesLevelOpInte
   );
 
   let hasVerifier = 1;
-  let assemblyFormat = "operands attr-dict `:` qualified(type($input)) `->` qualified(type($output))" ;
+  let assemblyFormat = "operands prop-dict attr-dict `:` qualified(type($input)) `->` qualified(type($output))" ;
 }
 
 def CKKS_LevelReduceOp : CKKS_Op<"level_reduce", [
   ElementwiseMappable,
-  SameOperandsAndResultPlaintextTypes,
+  SameOperandsAndResultEncodings,
   InferTypeOpAdaptor,
   DeclareOpInterfaceMethods<ReducesLevelOpInterface, ["getLevelsToDrop"]>
 ]> {
@@ -206,7 +230,7 @@ def CKKS_LevelReduceOp : CKKS_Op<"level_reduce", [
   );
 
   let hasVerifier = 1;
-  let assemblyFormat = "operands attr-dict `:` qualified(type($input)) `->` qualified(type($output))" ;
+  let assemblyFormat = "operands prop-dict attr-dict `:` qualified(type($input)) `->` qualified(type($output))" ;
 }
 
 def CKKS_BootstrapOp : CKKS_Op<"bootstrap", [
@@ -232,7 +256,7 @@ def CKKS_BootstrapOp : CKKS_Op<"bootstrap", [
 
   let hasVerifier = 1;
 
-  let assemblyFormat = "operands attr-dict `:` qualified(type($input)) `->` qualified(type($output))" ;
+  let assemblyFormat = "operands prop-dict attr-dict `:` qualified(type($input)) `->` qualified(type($output))" ;
 }
 
 #endif  // LIB_DIALECT_CKKS_IR_CKKSOPS_TD_

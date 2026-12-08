@@ -58,7 +58,6 @@ cc_library(
         "@llvm-project//mlir:ArithUtils",
         "@llvm-project//mlir:IR",
         "@llvm-project//mlir:Support",
-        "@llvm-project//mlir:TensorDialect",
     ],
 )
 
@@ -99,7 +98,9 @@ cc_library(
         ":IslConversion",
         ":Utils",
         "@isl",
+        "@llvm-project//llvm:Support",
         "@llvm-project//mlir:Analysis",
+        "@llvm-project//mlir:Support",
     ],
 )
 

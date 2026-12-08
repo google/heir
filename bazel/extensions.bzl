@@ -1,12 +1,12 @@
 """Module extensions for MLIR Tutorial dependencies."""
 
-load("@bazel_tools//tools/build_defs/repo:git.bzl", "new_git_repository")
+load("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository", "new_git_repository")
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 load("@bazel_tools//tools/build_defs/repo:utils.bzl", "maybe")
 
 def _llvm_deps_impl(_):
     """Implementation of the llvm_deps module extension."""
-    LLVM_COMMIT = "0038be81b8b5361112faf82e69d4590364ee81b9"
+    LLVM_COMMIT = "d97c4a496eeaf325f5303519e747967b681c29db"
 
     # Download LLVM/MLIR using a git repository
     new_git_repository(
@@ -60,3 +60,14 @@ def _cheddar_deps_impl(_):
     )
 
 cheddar_deps = module_extension(implementation = _cheddar_deps_impl)
+
+def _stablehlo_deps_impl(_):
+    maybe(
+        git_repository,
+        name = "stablehlo",
+        branch = "main",
+        init_submodules = False,
+        remote = "https://github.com/openxla/stablehlo.git",
+    )
+
+stablehlo_deps = module_extension(implementation = _stablehlo_deps_impl)

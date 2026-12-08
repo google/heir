@@ -2,14 +2,19 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "lib/Dialect/Debug/IR/DebugOps.h"
 #include "lib/Dialect/LWE/IR/LWEAttributes.h"
 #include "lib/Dialect/LWE/IR/LWEDialect.h"
 #include "lib/Dialect/LWE/IR/LWEOps.h"
 #include "lib/Dialect/LWE/IR/LWETypes.h"
+#include "lib/Dialect/Mgmt/IR/MgmtAttributes.h"
+#include "lib/Dialect/Mgmt/IR/MgmtDialect.h"
 #include "lib/Dialect/Mgmt/IR/MgmtOps.h"
+#include "lib/Dialect/ModArith/IR/ModArithTypes.h"
 #include "lib/Dialect/ModuleAttributes.h"
+#include "lib/Dialect/RNS/IR/RNSTypes.h"
 #include "lib/Dialect/Secret/IR/SecretDialect.h"
 #include "lib/Dialect/Secret/IR/SecretOps.h"
 #include "lib/Dialect/Secret/IR/SecretTypes.h"
@@ -64,6 +69,15 @@ Value insertKeyArgument(func::FuncOp parentFunc, Type encryptionKeyType,
   return keyBlockArg;
 }
 
+static Attribute getPlaintextEncoding(lwe::LWECiphertextType ct,
+                                      Attribute contextualAttr) {
+  if (auto mgmt = dyn_cast_or_null<mgmt::MgmtAttr>(contextualAttr)) {
+    return lwe::getEncodingAttrWithNewScalingFactor(ct.getEncoding(),
+                                                    mgmt.getScale());
+  }
+  return ct.getEncoding();
+}
+
 LogicalResult ConvertClientConceal::lowerToTrivialEncryption(
     secret::ConcealOp op, OpAdaptor adaptor,
     ContextAwareConversionPatternRewriter& rewriter) const {
@@ -75,11 +89,15 @@ LogicalResult ConvertClientConceal::lowerToTrivialEncryption(
   Type resultTy = getTypeConverter()->convertType(op.getResult().getType(),
                                                   mgmtAttrResult.value());
   auto ctTy = cast<lwe::LWECiphertextType>(getElementTypeOrSelf(resultTy));
-  auto plaintextTy =
-      lwe::LWEPlaintextType::get(op.getContext(), ctTy.getPlaintextSpace());
+  auto plaintextRing = rlweTypeConverter.getPlaintextRing(op.getContext());
+  Attribute plaintextEncoding =
+      getPlaintextEncoding(ctTy, mgmtAttrResult.value());
+  auto plaintextTy = lwe::LWEPlaintextType::get(
+      op.getContext(), lwe::PlaintextSpaceAttr::get(
+                           op.getContext(), plaintextRing, plaintextEncoding));
 
   Type encodeOpResultTy = plaintextTy;
-  if (auto resultTensorTy = cast<RankedTensorType>(resultTy)) {
+  if (auto resultTensorTy = dyn_cast<RankedTensorType>(resultTy)) {
     encodeOpResultTy =
         RankedTensorType::get(resultTensorTy.getShape(), plaintextTy);
   }
@@ -88,14 +106,12 @@ LogicalResult ConvertClientConceal::lowerToTrivialEncryption(
   // the input to a ciphertext.
   IntegerAttr scaleAttr;
   if (ctTy.getModulusChain()) {
-    scaleAttr =
-        rewriter.getI64IntegerAttr(lwe::getScalingFactorFromEncodingAttr(
-            ctTy.getPlaintextSpace().getEncoding()));
+    scaleAttr = rewriter.getI64IntegerAttr(
+        lwe::getScalingFactorFromEncodingAttr(plaintextEncoding));
   }
   auto encoded = lwe::RLWEEncodeOp::create(
       rewriter, op.getLoc(), encodeOpResultTy, op.getCleartext(),
-      ctTy.getPlaintextSpace().getEncoding(),
-      ctTy.getPlaintextSpace().getRing(), /*level=*/nullptr, scaleAttr);
+      plaintextEncoding, plaintextRing, /*level=*/nullptr, scaleAttr);
   auto newOp =
       lwe::TrivialEncryptOp::create(rewriter, op.getLoc(), resultTy, encoded);
   newOp->setAttrs(op->getAttrs());
@@ -148,23 +164,28 @@ LogicalResult ConvertClientConceal::matchAndRewrite(
   Value keyBlockArg =
       insertKeyArgument(parentFunc, encryptionKeyType, rewriter);
 
-  auto plaintextTy = lwe::LWEPlaintextType::get(op.getContext(),
-                                                resultCtTy.getPlaintextSpace());
+  auto plaintextRing = rlweTypeConverter.getPlaintextRing(ctx);
+  auto mgmtAttrResult = getTypeConverter()->getContextualAttr(op.getResult());
+  Attribute contextualAttr =
+      succeeded(mgmtAttrResult)
+          ? mgmtAttrResult.value()
+          : parentFunc.getResultAttr(0, mgmt::MgmtDialect::kArgMgmtAttrName);
+  Attribute plaintextEncoding =
+      getPlaintextEncoding(resultCtTy, contextualAttr);
+  auto plaintextTy = lwe::LWEPlaintextType::get(
+      ctx, lwe::PlaintextSpaceAttr::get(ctx, plaintextRing, plaintextEncoding));
 
   // As above, --lwe-annotate-plaintext-level owns the level.
   IntegerAttr encScaleAttr;
   if (resultCtTy.getModulusChain()) {
-    encScaleAttr =
-        rewriter.getI64IntegerAttr(lwe::getScalingFactorFromEncodingAttr(
-            resultCtTy.getPlaintextSpace().getEncoding()));
+    encScaleAttr = rewriter.getI64IntegerAttr(
+        lwe::getScalingFactorFromEncodingAttr(plaintextEncoding));
   }
 
   auto encryptFn = [&](Value cleartext) -> lwe::RLWEEncryptOp {
-    auto encoded =
-        lwe::RLWEEncodeOp::create(rewriter, op.getLoc(), plaintextTy, cleartext,
-                                  resultCtTy.getPlaintextSpace().getEncoding(),
-                                  resultCtTy.getPlaintextSpace().getRing(),
-                                  /*level=*/nullptr, encScaleAttr);
+    auto encoded = lwe::RLWEEncodeOp::create(
+        rewriter, op.getLoc(), plaintextTy, cleartext, plaintextEncoding,
+        plaintextRing, /*level=*/nullptr, encScaleAttr);
     auto encryptOp = lwe::RLWEEncryptOp::create(
         rewriter, op.getLoc(), resultCtTy, encoded.getResult(), keyBlockArg);
     // Copy attributes from the original op to preserve any mgmt attrs needed by
@@ -244,9 +265,19 @@ LogicalResult ConvertClientReveal::matchAndRewrite(
   Value keyBlockArg =
       insertKeyArgument(parentFunc, encryptionKeyType, rewriter);
 
+  auto plaintextRing = rlweTypeConverter.getPlaintextRing(ctx);
+  auto mgmtAttrResult =
+      getTypeConverter()->getContextualAttr(adaptor.getInput());
+  Attribute contextualAttr =
+      succeeded(mgmtAttrResult)
+          ? mgmtAttrResult.value()
+          : parentFunc.getArgAttr(0, mgmt::MgmtDialect::kArgMgmtAttrName);
+  Attribute plaintextEncoding = getPlaintextEncoding(argCtTy, contextualAttr);
+  auto plaintextSpace =
+      lwe::PlaintextSpaceAttr::get(ctx, plaintextRing, plaintextEncoding);
+
   auto decryptFn = [&](Value ciphertext, Type resultTy) -> lwe::RLWEDecodeOp {
-    auto plaintextTy = lwe::LWEPlaintextType::get(op.getContext(),
-                                                  argCtTy.getPlaintextSpace());
+    auto plaintextTy = lwe::LWEPlaintextType::get(ctx, plaintextSpace);
     auto decrypted = lwe::RLWEDecryptOp::create(
         rewriter, op.getLoc(), plaintextTy, ciphertext, keyBlockArg);
     // Note: we use the secret.reveal op's original result type as the result
@@ -273,10 +304,9 @@ LogicalResult ConvertClientReveal::matchAndRewrite(
     // this pattern lowers the reveal op to have an output tensor type (rather
     // than i16). The rest of the IR manages unpacking, and the rlwe_decode op
     // will only manage the cryptosystem-relevant decoding step (such as iNTT).
-    auto decoded = lwe::RLWEDecodeOp::create(
-        rewriter, op.getLoc(), resultTy, decrypted.getResult(),
-        argCtTy.getPlaintextSpace().getEncoding(),
-        argCtTy.getPlaintextSpace().getRing());
+    auto decoded = lwe::RLWEDecodeOp::create(rewriter, op.getLoc(), resultTy,
+                                             decrypted.getResult(),
+                                             plaintextEncoding, plaintextRing);
     return decoded;
   };
 
@@ -559,6 +589,81 @@ void addSecretToSchemeDefaultConversionTargetsAndPatterns(
       typeConverter, patterns.getContext());
 
   addStructuralConversionPatterns(typeConverter, patterns, target);
+}
+
+SecretToRlweTypeConverter::SecretToRlweTypeConverter(
+    MLIRContext* ctx, polynomial::RingAttr rlweRing,
+    SmallVector<int32_t> moduliPerLevel)
+    : RlweTypeConverterBase(mgmt::MgmtDialect::kArgMgmtAttrName),
+      ring(rlweRing),
+      moduliPerLevel(std::move(moduliPerLevel)) {
+  addConversion([](Type type, Attribute attr) -> std::optional<Type> {
+    if (isa<secret::SecretType>(type)) return std::nullopt;
+    return type;
+  });
+  addConversion([this](RankedTensorType type, mgmt::MgmtAttr mgmtAttr) -> Type {
+    // For cases like tensor.empty + mgmt.init, we need to convert this
+    // to a ciphertext type.
+    //
+    // Care must be taken to ensure that types that have already been
+    // converted (i.e., their element type is a ciphertext or plaintext
+    // type) are returned as-is, or else legality checking will consider
+    // ops with these types illegal.
+    if (isa<lwe::LWECiphertextType, lwe::LWEPlaintextType>(
+            type.getElementType()))
+      return type;
+    return convertSecretTypeWithMgmtAttr(secret::SecretType::get(type),
+                                         mgmtAttr);
+  });
+  addConversion([this](secret::SecretType type, mgmt::MgmtAttr mgmtAttr) {
+    return convertSecretTypeWithMgmtAttr(type, mgmtAttr);
+  });
+}
+
+Type SecretToRlweTypeConverter::convertSecretTypeWithMgmtAttr(
+    secret::SecretType type, mgmt::MgmtAttr mgmtAttr) const {
+  auto* ctx = type.getContext();
+  auto level = mgmtAttr.getLevel();
+  auto dimension = mgmtAttr.getDimension();
+  auto scale = mgmtAttr.getScale();
+  auto tensorValueType = dyn_cast<RankedTensorType>(type.getValueType());
+
+  SmallVector<IntegerAttr> modulusChain;
+  for (auto modArithType :
+       cast<rns::RNSType>(ring.getCoefficientType()).getBasisTypes()) {
+    auto modulus = cast<mod_arith::ModArithType>(modArithType).getModulus();
+    modulusChain.push_back(modulus);
+  }
+
+  auto encodingAttr = getEncodingAttr(ctx, scale);
+  auto encryptionType = getEncryptionType();
+
+  auto levelRing = lwe::getRlweRNSRingWithLevel(ring, moduliPerLevel, level);
+  int currentModulusIdx = cast<rns::RNSType>(levelRing.getCoefficientType())
+                              .getBasisTypes()
+                              .size() -
+                          1;
+
+  auto ctType = lwe::LWECiphertextType::get(
+      ctx, encodingAttr,
+      lwe::CiphertextSpaceAttr::get(ctx, levelRing, encryptionType, dimension),
+      lwe::KeyAttr::get(ctx, 0),
+      lwe::ModulusChainAttr::get(ctx, modulusChain, currentModulusIdx));
+
+  if (tensorValueType) {
+    // A rank-1 tensor is interpreted as a single ciphertext
+    if (tensorValueType.getRank() == 1) {
+      return ctType;
+    }
+
+    // A rank-2+ tensor is a tensor of ciphertexts, where the last axis
+    // becomes the ciphertext type. This is the most common case where
+    // data is packed in a set of ciphertexts.
+    return RankedTensorType::get(tensorValueType.getShape().drop_back(),
+                                 ctType);
+  }
+
+  return ctType;
 }
 
 }  // namespace heir

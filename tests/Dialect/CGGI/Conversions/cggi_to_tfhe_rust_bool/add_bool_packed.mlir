@@ -5,14 +5,14 @@
 #pspace = #lwe.plaintext_space<ring = #polynomial.ring<coefficientType = i1, polynomialModulus = #poly>, encoding = #lwe.constant_coefficient_encoding<scaling_factor = 268435456>>
 #cspace = #lwe.ciphertext_space<ring = #polynomial.ring<coefficientType = i32, polynomialModulus = #poly>, encryption_type = msb, size = 742>
 !pt_ty = !lwe.lwe_plaintext<plaintext_space = #pspace>
-!ct_ty = !lwe.lwe_ciphertext<plaintext_space = #pspace, ciphertext_space = #cspace, key = #key>
+!ct_ty = !lwe.lwe_ciphertext<encoding = #lwe.constant_coefficient_encoding<scaling_factor = 268435456, plaintext_bits = 1>, ciphertext_space = #cspace, key = #key>
 
 // CHECK: add_bool
 // CHECK-NOT: cggi
 // CHECK-NOT: lwe
-// CHECK-COUNT-1: tfhe_rust_bool.gates_packed %arg0, {{%.*}}, {{%.*}} {gates = #tfhe_rust_bool.tfhe_rust_bool_gates<0 : i32, 4 : i32>} : (!tfhe_rust_bool.server_key_enum, tensor<2x!tfhe_rust_bool.eb
-// CHECK-COUNT-6: tfhe_rust_bool.gates_packed %arg0, {{%.*}}, {{%.*}} {gates = #tfhe_rust_bool.tfhe_rust_bool_gates<4 : i32, 4 : i32>}  : (!tfhe_rust_bool.server_key_enum, tensor<2x!tfhe_rust_bool.eb
-// CHECK-COUNT-1: tfhe_rust_bool.gates_packed %arg0, {{%.*}}, {{%.*}} {gates = #tfhe_rust_bool.tfhe_rust_bool_gates<4 : i32, 4 : i32, 4 : i32, 4 : i32, 4 : i32, 4 : i32, 4 : i32, 4 : i32, 4 : i32>} : (!tfhe_rust_bool.server_key_enum, tensor<9x!tfhe_rust_bool.eb
+// CHECK-COUNT-1: tfhe_rust_bool.gates_packed %arg0, {{%.*}}, {{%.*}} <gates = <0 : i32, 4 : i32>> : (!tfhe_rust_bool.server_key_enum, tensor<2x!tfhe_rust_bool.eb
+// CHECK-COUNT-6: tfhe_rust_bool.gates_packed %arg0, {{%.*}}, {{%.*}} <gates = <4 : i32, 4 : i32>> : (!tfhe_rust_bool.server_key_enum, tensor<2x!tfhe_rust_bool.eb
+// CHECK-COUNT-1: tfhe_rust_bool.gates_packed %arg0, {{%.*}}, {{%.*}} <gates = <4 : i32, 4 : i32, 4 : i32, 4 : i32, 4 : i32, 4 : i32, 4 : i32, 4 : i32, 4 : i32>> : (!tfhe_rust_bool.server_key_enum, tensor<9x!tfhe_rust_bool.eb
 func.func @add_bool(%arg0: tensor<8x!ct_ty>, %arg1: tensor<8x!ct_ty>) -> tensor<8x!ct_ty> {
   %true = arith.constant true
   %false = arith.constant false

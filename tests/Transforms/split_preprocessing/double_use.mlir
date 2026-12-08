@@ -22,13 +22,13 @@
 #ring_rns_L1_1_x1024 = #polynomial.ring<coefficientType = !rns_L1, polynomialModulus = <1 + x**1024>>
 !pkey_L1 = !lwe.lwe_public_key<key = #key, ring = #ring_rns_L1_1_x1024>
 !skey_L1 = !lwe.lwe_secret_key<key = #key, ring = #ring_rns_L1_1_x1024>
-#ciphertext_space_L1 = #lwe.ciphertext_space<ring = #ring_rns_L1_1_x1024, encryption_type = mix>
-!ct_L1 = !lwe.lwe_ciphertext<plaintext_space = <ring = #ring_f64_1_x1024, encoding = #inverse_canonical_encoding>, ciphertext_space = #ciphertext_space_L1, key = #key, modulus_chain = #modulus_chain_L1_C1>
+#ciphertext_space_L1 = #lwe.ciphertext_space<ring = #ring_rns_L1_1_x1024, encryption_type = ckks>
+!ct_L1 = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ciphertext_space_L1, key = #key, modulus_chain = #modulus_chain_L1_C1>
 
 func.func @constant(%ct: tensor<2x!ct_L1>, %cleartext: tensor<1x1024xf32>) -> (tensor<1x!ct_L1>) {
   %c0 = arith.constant 0 : index
   %slice = tensor.extract_slice %cleartext [%c0, %c0] [1, 1024] [1, 1] : tensor<1x1024xf32> to tensor<1024xf32>
-  %pt = lwe.rlwe_encode %slice {encoding = #inverse_canonical_encoding, ring = #ring_f64_1_x1024} : tensor<1024xf32> -> !pt
+  %pt = lwe.rlwe_encode %slice <encoding = #inverse_canonical_encoding, ring = #ring_f64_1_x1024> : tensor<1024xf32> -> !pt
   %pt_tensor = tensor.from_elements %pt : tensor<1x!pt>
   %ct_slice = tensor.extract_slice %ct [%c0] [1] [1] : tensor<2x!ct_L1> to tensor<1x!ct_L1>
   %0 = ckks.add_plain %ct_slice, %pt_tensor : (tensor<1x!ct_L1>, tensor<1x!pt>) -> tensor<1x!ct_L1>

@@ -13,6 +13,9 @@ cc_library(
     hdrs = ["MetadataEmitter.h"],
     deps = [
         ":metadata_emitter",
+        "@heir//lib/Dialect:ModuleAttributes",
+        "@heir//lib/Dialect/Secret/IR:SecretAttributes",
+        "@heir//lib/Dialect/Secret/IR:SecretPatterns",
         "@llvm-project//llvm:Support",
         "@llvm-project//mlir:AffineDialect",
         "@llvm-project//mlir:ArithDialect",
@@ -21,6 +24,7 @@ cc_library(
         "@llvm-project//mlir:MemRefDialect",
         "@llvm-project//mlir:SCFDialect",
         "@llvm-project//mlir:Support",
+        "@llvm-project//mlir:TensorDialect",
         "@llvm-project//mlir:TranslateLib",
     ],
 )
@@ -34,7 +38,6 @@ cc_library(
         "@llvm-project//llvm:Support",
         "@llvm-project//mlir:FuncDialect",
         "@llvm-project//mlir:IR",
-        "@llvm-project//mlir:MemRefDialect",
         "@llvm-project//mlir:Support",
     ],
 )

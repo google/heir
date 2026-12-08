@@ -32,13 +32,13 @@
 #ciphertext_space_L1_D3_ = #lwe.ciphertext_space<ring = #ring_rns_L1_1_x1024_, encryption_type = lsb, size = 3>
 #ksk_ciphertext_space_L1_ = #lwe.ciphertext_space<ring = #ksk_ring_rns_L1_1_x1024_, encryption_type = lsb>
 
-!ct = !lwe.lwe_ciphertext<plaintext_space = #plaintext_space, ciphertext_space = #ciphertext_space_L1_, key = #key, modulus_chain = #modulus_chain_L5_C1_>
-!ct1 = !lwe.lwe_ciphertext<plaintext_space = #plaintext_space, ciphertext_space = #ciphertext_space_L1_D3_, key = #key, modulus_chain = #modulus_chain_L5_C1_>
-!ct2 = !lwe.lwe_ciphertext<plaintext_space = #plaintext_space, ciphertext_space = #ciphertext_space_L0_, key = #key, modulus_chain = #modulus_chain_L5_C0_>
-!ct_ksk = !lwe.lwe_ciphertext<plaintext_space = #plaintext_space, ciphertext_space = #ksk_ciphertext_space_L1_, key = #key>
+!ct = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ciphertext_space_L1_, key = #key, modulus_chain = #modulus_chain_L5_C1_>
+!ct1 = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ciphertext_space_L1_D3_, key = #key, modulus_chain = #modulus_chain_L5_C1_>
+!ct2 = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ciphertext_space_L0_, key = #key, modulus_chain = #modulus_chain_L5_C0_>
+!ct_ksk = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ksk_ciphertext_space_L1_, key = #key>
 
-!ct_tensor = !lwe.lwe_ciphertext<plaintext_space = #plaintext_space, ciphertext_space = #ciphertext_space_L1_, key = #key, modulus_chain = #modulus_chain_L5_C1_>
-!ct_scalar = !lwe.lwe_ciphertext<plaintext_space = #plaintext_space, ciphertext_space = #ciphertext_space_L1_, key = #key, modulus_chain = #modulus_chain_L5_C1_>
+!ct_tensor = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ciphertext_space_L1_, key = #key, modulus_chain = #modulus_chain_L5_C1_>
+!ct_scalar = !lwe.lwe_ciphertext<encoding = #inverse_canonical_encoding, ciphertext_space = #ciphertext_space_L1_, key = #key, modulus_chain = #modulus_chain_L5_C1_>
 
 // CHECK: module
 module attributes {ckks.schemeParam = #ckks.scheme_param<logN = 14, Q = [36028797019389953, 35184372121601, 35184372744193, 35184373006337, 35184373989377, 35184374874113], P = [36028797019488257, 36028797020209153], logDefaultScale = 45>} {
@@ -61,15 +61,15 @@ module attributes {ckks.schemeParam = #ckks.scheme_param<logN = 14, Q = [3602879
     // CHECK: ring = <coefficientType = !rns.rns<!mod_arith.int<1095233372161 : i64>, !mod_arith.int<1032955396097 : i64>>, polynomialModulus = <1 + x**1024>>
     // CHECK: size = 3
     %0 = ckks.mul %arg0, %arg1  : (!ct, !ct) -> !ct1
-    %1 = ckks.relinearize %0, %ksk {from_basis = array<i32: 0, 1, 2>, to_basis = array<i32: 0, 1> } : (!ct1, tensor<1x!ct_ksk>) -> !ct
-    %2 = ckks.rescale %1  {to_ring = #ring_rns_L0_1_x1024_} : !ct -> !ct2
+    %1 = ckks.relinearize %0, %ksk <from_basis = [0, 1, 2], to_basis = [0, 1]> : (!ct1, tensor<1x!ct_ksk>) -> !ct
+    %2 = ckks.rescale %1 <to_ring = #ring_rns_L0_1_x1024_> : !ct -> !ct2
     // CHECK: ring = <coefficientType = !rns.rns<!mod_arith.int<1095233372161 : i64>>, polynomialModulus = <1 + x**1024>>
     return %arg0 : !ct
   }
 
   // CHECK: @test_relin_no_key
   func.func @test_relin_no_key(%arg0 : !ct1) -> !ct {
-    %1 = ckks.relinearize %arg0 {from_basis = array<i32: 0, 1, 2>, to_basis = array<i32: 0, 1> } : (!ct1) -> !ct
+    %1 = ckks.relinearize %arg0 <from_basis = [0, 1, 2], to_basis = [0, 1]> : (!ct1) -> !ct
     return %1 : !ct
   }
 
@@ -89,8 +89,8 @@ module attributes {ckks.schemeParam = #ckks.scheme_param<logN = 14, Q = [3602879
     %neg = ckks.negate %arg0 : tensor<5x!ct>
 
     %0 = ckks.mul %arg0, %arg1  : (tensor<5x!ct>, tensor<5x!ct>) -> tensor<5x!ct1>
-    %1 = ckks.relinearize %0, %ksk {from_basis = array<i32: 0, 1, 2>, to_basis = array<i32: 0, 1> } : (tensor<5x!ct1>, tensor<1x!ct_ksk>) -> tensor<5x!ct>
-    %2 = ckks.rescale %1  {to_ring = #ring_rns_L0_1_x1024_} : tensor<5x!ct> -> tensor<5x!ct2>
+    %1 = ckks.relinearize %0, %ksk <from_basis = [0, 1, 2], to_basis = [0, 1]> : (tensor<5x!ct1>, tensor<1x!ct_ksk>) -> tensor<5x!ct>
+    %2 = ckks.rescale %1 <to_ring = #ring_rns_L0_1_x1024_> : tensor<5x!ct> -> tensor<5x!ct2>
     return %arg0 : tensor<5x!ct>
   }
 

@@ -1,13 +1,16 @@
 #include "lib/Dialect/ModArith/Conversions/ModArithToArith/ModArithToArith.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <vector>
 
+#include "lib/Dialect/ModArith/IR/ModArithAttributes.h"
 #include "lib/Dialect/ModArith/IR/ModArithDialect.h"
 #include "lib/Dialect/ModArith/IR/ModArithOps.h"
 #include "lib/Dialect/ModArith/IR/ModArithTypes.h"
+#include "lib/Dialect/RNS/IR/RNSAttributes.h"
 #include "lib/Dialect/RNS/IR/RNSOps.h"
 #include "lib/Dialect/RNS/IR/RNSTypes.h"
 #include "lib/Utils/APIntUtils.h"
@@ -155,20 +158,6 @@ class ModArithToArithTypeConverter : public TypeConverter {
   }
 };
 
-struct ConvertEncapsulate : public OpConversionPattern<EncapsulateOp> {
-  ConvertEncapsulate(mlir::MLIRContext* context)
-      : OpConversionPattern<EncapsulateOp>(context) {}
-
-  using OpConversionPattern::OpConversionPattern;
-
-  LogicalResult matchAndRewrite(
-      EncapsulateOp op, OpAdaptor adaptor,
-      ConversionPatternRewriter& rewriter) const override {
-    rewriter.replaceOp(op, adaptor.getOperands()[0]);
-    return success();
-  }
-};
-
 struct ConvertLift : public OpConversionPattern<LiftOp> {
   ConvertLift(mlir::MLIRContext* context)
       : OpConversionPattern<LiftOp>(context) {}
@@ -275,6 +264,40 @@ struct ConvertRNSExtractSlice
 
     rewriter.replaceOpWithNewOp<tensor::ExtractSliceOp>(
         op, resultType, adaptor.getInput(), offsets, sizes, strides);
+    return success();
+  }
+};
+
+struct ConvertRNSConstant : public OpConversionPattern<rns::ConstantOp> {
+  ConvertRNSConstant(mlir::MLIRContext* context)
+      : OpConversionPattern<rns::ConstantOp>(context) {}
+
+  using OpConversionPattern::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(
+      rns::ConstantOp op, OpAdaptor adaptor,
+      ConversionPatternRewriter& rewriter) const override {
+    auto resultType = dyn_cast_or_null<RankedTensorType>(
+        getTypeConverter()->convertType(op.getOutput().getType()));
+    if (!resultType) {
+      return rewriter.notifyMatchFailure(op, "result type conversion failed");
+    }
+
+    auto rnsAttr = cast<rns::RNSAttr>(op.getValue());
+    SmallVector<APInt> limbs;
+    limbs.reserve(rnsAttr.getValues().size());
+    for (Attribute value : rnsAttr.getValues()) {
+      auto limb = dyn_cast<ModArithAttr>(value);
+      if (!limb) {
+        return rewriter.notifyMatchFailure(
+            op, "expected all RNS limb values to be mod_arith attributes");
+      }
+      limbs.push_back(limb.getValue().getValue().zextOrTrunc(
+          resultType.getElementTypeBitWidth()));
+    }
+
+    rewriter.replaceOpWithNewOp<arith::ConstantOp>(
+        op, DenseElementsAttr::get(resultType, limbs));
     return success();
   }
 };
@@ -545,14 +568,14 @@ struct ConvertModSwitch : public OpConversionPattern<ModSwitchOp> {
       auto intConst = getInteger(&b, integerType);
       auto bigModulusConst = intConst(bigModulus);
       Value sum = intConst(APInt::getZero(width));
-      for (int64_t i = 0; i < inputRNS.getBasisTypes().size(); i++) {
+      for (size_t i = 0; i < inputRNS.getBasisTypes().size(); i++) {
         auto modArithType = cast<ModArithType>(inputRNS.getBasisTypes()[i]);
         auto modulus = modArithType.getModulus().getValue();
         modulus = modulus.zext(width);
         auto tmp = bigModulus.udiv(modulus);
         auto coeffConst =
             intConst(tmp * multiplicativeInverse(tmp.urem(modulus), modulus));
-        auto index = arith::ConstantIndexOp::create(b, i);
+        auto index = arith::ConstantIndexOp::create(b, static_cast<int64_t>(i));
         auto extract =
             tensor::ExtractOp::create(b, adaptor.getInput(), ValueRange{index});
         auto extui = arith::ExtUIOp::create(b, integerType, extract);
@@ -647,19 +670,19 @@ void ModArithToArith::runOnOperation() {
 
   ConversionTarget target(*context);
   target.addIllegalDialect<ModArithDialect>();
-  target
-      .addIllegalOp<rns::ExtractResidueOp, rns::ExtractSliceOp, rns::PackOp>();
+  target.addIllegalOp<rns::ConstantOp, rns::ExtractResidueOp,
+                      rns::ExtractSliceOp, rns::PackOp>();
   target.addLegalDialect<arith::ArithDialect>();
 
   RewritePatternSet patterns(context);
   rewrites::populateWithGenerated(patterns);
-  patterns.add<
-      ConvertEncapsulate, ConvertLift, ConvertReduce, ConvertAdd, ConvertSub,
-      ConvertMul, ConvertMac, ConvertModSwitch, ConvertBarrettReduce,
-      ConvertConstant, ConvertRNSExtractResidue, ConvertRNSExtractSlice,
-      ConvertRNSPack, ConvertAny<>, ConvertAny<affine::AffineForOp>,
-      ConvertAny<affine::AffineYieldOp>, ConvertAny<linalg::GenericOp> >(
-      typeConverter, context);
+  patterns.add<ConvertAdd, ConvertAny<>, ConvertAny<affine::AffineForOp>,
+               ConvertAny<affine::AffineYieldOp>, ConvertAny<linalg::GenericOp>,
+               ConvertBarrettReduce, ConvertConstant, ConvertLift, ConvertMac,
+               ConvertModSwitch, ConvertMul, ConvertRNSConstant,
+               ConvertRNSExtractResidue, ConvertRNSExtractSlice, ConvertRNSPack,
+               ConvertReduce, ConvertSub, DropOp<EncapsulateOp>>(typeConverter,
+                                                                 context);
 
   addStructuralConversionPatterns(typeConverter, patterns, target);
   addTensorOfTensorConversionPatterns(typeConverter, patterns, target);

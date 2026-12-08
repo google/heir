@@ -15,6 +15,8 @@ def Preprocessing_Dialect : Dialect {
 
   let cppNamespace = "::mlir::heir::preprocessing";
   let useDefaultTypePrinterParser = 1;
+  let useDefaultOperationRegistration = 1;
+  let hasInitializer = 1;
 }
 
 #endif  // LIB_DIALECT_PREPROCESSING_IR_PREPROCESSINGDIALECT_TD_

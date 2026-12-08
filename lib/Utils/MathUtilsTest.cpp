@@ -104,6 +104,61 @@ FUZZ_TEST(MathUtilsTest, Primitive2nthRootProperty)
     .WithDomains(fuzztest::ElementOf(ntt_primes),
                  fuzztest::ElementOf({256, 512, 1024, 2048, 4096, 8192}));
 
+TEST(MathUtilsTest, ChebyshevRangeBoundEmpty) {
+  EXPECT_DOUBLE_EQ(chebyshevRangeBound({}), 0.0);
+}
+
+TEST(MathUtilsTest, ChebyshevRangeBoundMixedSigns) {
+  EXPECT_DOUBLE_EQ(chebyshevRangeBound({-512.0, 512.0, 256.0}), 1280.0);
+  EXPECT_DOUBLE_EQ(chebyshevRangeBound({-1.5, 0.0, 2.25, -0.25}), 4.0);
+}
+
+TEST(MathUtilsTest, DiagonalMatrixInfNormEmpty) {
+  EXPECT_DOUBLE_EQ(diagonalMatrixInfNorm({}, 0, 0), 0.0);
+  std::vector<int64_t> emptySourceRows = {};
+  EXPECT_DOUBLE_EQ(diagonalMatrixInfNorm({1.0, 2.0}, 1, 2,
+                                         ArrayRef<int64_t>(emptySourceRows)),
+                   0.0);
+}
+
+TEST(MathUtilsTest, DiagonalMatrixInfNormWorked3x3Example) {
+  // Worked-out 3x3 example from MathUtils.h:
+  //   M = [[2, -3, 0], [0, 4, -1], [5, 0, -2]]
+  //   Nonzero diagonals (d = 0, d = 1):
+  //     row 0: [ 2,  4, -2]
+  //     row 1: [-3, -1,  5]
+  //   Column L1 norms: [5, 5, 7] -> ||M||_inf = 7.
+  std::vector<double> diags = {2.0, 4.0, -2.0, -3.0, -1.0, 5.0};
+  EXPECT_DOUBLE_EQ(diagonalMatrixInfNorm(diags, 2, 3), 7.0);
+}
+
+TEST(MathUtilsTest, DiagonalMatrixInfNormBasic) {
+  // 2 diagonals x 3 slots:
+  //   row 0: [ 1.0, -2.0,  3.0]
+  //   row 1: [-4.0,  0.5, -1.0]
+  // Column L1 norms: [5.0, 2.5, 4.0] -> max = 5.0
+  std::vector<double> diags = {1.0, -2.0, 3.0, -4.0, 0.5, -1.0};
+  EXPECT_DOUBLE_EQ(diagonalMatrixInfNorm(diags, 2, 3), 5.0);
+}
+
+TEST(MathUtilsTest, DiagonalMatrixInfNormSourceRowIndicesSkipUnused) {
+  // Row 2 has huge values but is not referenced by sourceRowIndices.
+  std::vector<double> diags = {100.0, 1.0, -100.0, 2.0, 99999.0, 99999.0};
+  std::vector<int64_t> sourceRows = {0, 1};
+  EXPECT_DOUBLE_EQ(
+      diagonalMatrixInfNorm(diags, 3, 2, ArrayRef<int64_t>(sourceRows)), 200.0);
+}
+
+TEST(MathUtilsTest, DiagonalMatrixInfNormSourceRowIndicesRepeatedRow) {
+  // Row 0 is referenced twice, row 1 once.
+  // Column 0: 2*|3.0| + 1*|-1.0| = 7.0
+  // Column 1: 2*|-2.0| + 1*|4.0| = 8.0
+  std::vector<double> diags = {3.0, -2.0, -1.0, 4.0};
+  std::vector<int64_t> sourceRows = {0, 0, 1};
+  EXPECT_DOUBLE_EQ(
+      diagonalMatrixInfNorm(diags, 2, 2, ArrayRef<int64_t>(sourceRows)), 8.0);
+}
+
 }  // namespace
 }  // namespace heir
 }  // namespace mlir
