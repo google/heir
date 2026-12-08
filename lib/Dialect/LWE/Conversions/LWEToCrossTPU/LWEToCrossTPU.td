@@ -1,0 +1,20 @@
+#ifndef LIB_DIALECT_LWE_CONVERSIONS_LWETOCROSSTPU_LWETOCROSSTPU_TD_
+#define LIB_DIALECT_LWE_CONVERSIONS_LWETOCROSSTPU_LWETOCROSSTPU_TD_
+
+include "mlir/Pass/PassBase.td"
+
+def LWEToCrossTPU : Pass<"lwe-to-cross-tpu", "mlir::ModuleOp"> {
+  let summary = "Lower `lwe` to `cross_tpu` dialect.";
+
+  let description = [{
+    This pass lowers Ring-LWE operations in the `lwe` dialect to the
+    `cross_tpu` dialect, attaching the RNS prime tower as an
+    `cross_tpu.params` attribute on the enclosing module.
+  }];
+
+  let dependentDialects = [
+    "mlir::heir::cross_tpu::CrossTPUDialect",
+  ];
+}
+
+#endif  // LIB_DIALECT_LWE_CONVERSIONS_LWETOCROSSTPU_LWETOCROSSTPU_TD_
