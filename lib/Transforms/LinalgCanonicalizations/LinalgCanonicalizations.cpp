@@ -1571,6 +1571,51 @@ struct RewritePReluAsRelu : public OpRewritePattern<arith::SelectOp> {
   }
 };
 
+/// Rewrites a conv_2d_nchw_fchw whose filter and output both have a size-1
+/// spatial dimension as a conv_1d_ncw_fcw.
+///
+/// This arises because torch-mlir lowers a 1D pool as a 2D pool over an
+/// expanded unit dimension (with strides [1, s]), which RewriteAvgPoolAsConv2D
+/// turns into a conv_2d. This pattern is applied to the conv rather than the
+/// pool so that RewriteAvgPoolAsConv2D can first fold the trailing average
+/// pooling division into the kernel.
+struct DownscaleSizeOneWindowedConv2D
+    : public OpRewritePattern<mlir::linalg::Conv2DNchwFchwOp> {
+ public:
+  DownscaleSizeOneWindowedConv2D(MLIRContext* context)
+      : OpRewritePattern<mlir::linalg::Conv2DNchwFchwOp>(context) {}
+
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(mlir::linalg::Conv2DNchwFchwOp convOp,
+                                PatternRewriter& rewriter) const override {
+    if (!convOp.hasPureTensorSemantics()) return failure();
+    auto inputType =
+        dyn_cast<RankedTensorType>(convOp.getInputs()[0].getType());
+    auto filterType =
+        dyn_cast<RankedTensorType>(convOp.getInputs()[1].getType());
+    auto outputType =
+        dyn_cast<RankedTensorType>(convOp.getOutputs()[0].getType());
+    if (!inputType || !filterType || !outputType) return failure();
+
+    // Upstream linalg::downscaleSizeOneWindowedConvolution only checks that
+    // filter and output spatial sizes are 1, and unconditionally picks H first
+    // when both H and W qualify, before emitting a rank-reducing
+    // tensor.extract_slice of the input. Guard with the same H-first priority
+    // so we only downscale when the dropped input spatial dim is statically 1.
+    bool canRemoveH =
+        filterType.getDimSize(2) == 1 && outputType.getDimSize(2) == 1;
+    bool canRemoveW =
+        filterType.getDimSize(3) == 1 && outputType.getDimSize(3) == 1;
+    if (!canRemoveH && !canRemoveW) return failure();
+    unsigned droppedSpatialDim = canRemoveH ? 2 : 3;
+    if (inputType.getDimSize(droppedSpatialDim) != 1) return failure();
+
+    return linalg::downscaleSizeOneWindowedConvolution(
+        rewriter, cast<linalg::LinalgOp>(convOp.getOperation()));
+  }
+};
+
 struct LinalgCanonicalizations
     : public impl::LinalgCanonicalizationsBase<LinalgCanonicalizations> {
   void runOnOperation() override {
@@ -1579,9 +1624,10 @@ struct LinalgCanonicalizations
 
     RewritePatternSet patterns(context);
     patterns.add<
-        BroadcastToExpandShape, DropCfAssertInLinalg, FoldBroadcastExtractSlice,
-        FoldConstantBroadcast, FoldConstantFill, FoldConstantLinalgTranspose,
-        FuseConv2DPooling, LinalgGenericToElementwise, LinalgMapToElementwise,
+        BroadcastToExpandShape, DownscaleSizeOneWindowedConv2D,
+        DropCfAssertInLinalg, FoldBroadcastExtractSlice, FoldConstantBroadcast,
+        FoldConstantFill, FoldConstantLinalgTranspose, FuseConv2DPooling,
+        LinalgGenericToElementwise, LinalgMapToElementwise,
         MaterializeBroadcasts, RewriteAvgPoolAsConv1D, RewriteAvgPoolAsConv2D,
         RewritePReluAsRelu, RewriteTransposedMatvec, RewriteTransposedVecmat,
         UndilateConv1DNcwFcw, UndilateConv2DNchwFchw,
