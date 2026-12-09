@@ -17,6 +17,7 @@
 #include "lib/Dialect/CGGI/Transforms/Passes.h"
 #include "lib/Dialect/CKKS/IR/CKKSDialect.h"
 #include "lib/Dialect/CKKS/Transforms/Passes.h"
+#include "lib/Dialect/CeriumGPU/IR/CeriumGPUDialect.h"
 #include "lib/Dialect/Cheddar/IR/CheddarDialect.h"
 #include "lib/Dialect/Cheddar/Transforms/BufferizableOpInterfaceImpl.h"
 #include "lib/Dialect/Cheddar/Transforms/CheddarBufferize.h"
@@ -266,6 +267,7 @@ void registerAllHEIRDialects(DialectRegistry& registry) {
   registry.insert<bgv::BGVDialect>();
   registry.insert<ckks::CKKSDialect>();
   registry.insert<cggi::CGGIDialect>();
+  registry.insert<cerium_gpu::CeriumGPUDialect>();
   registry.insert<cheddar::CheddarDialect>();
   registry.insert<cheddar_gpu::CheddarGPUDialect>();
   registry.insert<comb::CombDialect>();

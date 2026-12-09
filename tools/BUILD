@@ -66,6 +66,7 @@ cc_binary(
         "@heir//lib/Dialect/BGV/IR:Dialect",
         "@heir//lib/Dialect/CGGI/IR:Dialect",
         "@heir//lib/Dialect/CKKS/IR:Dialect",
+        "@heir//lib/Dialect/CeriumGPU/IR:Dialect",
         "@heir//lib/Dialect/Cheddar/IR:Dialect",
         "@heir//lib/Dialect/CheddarGPU/IR:Dialect",
         "@heir//lib/Dialect/Comb/IR:Dialect",
