@@ -16,4 +16,5 @@ def jaxite_end_to_end_test(name, mlir_src, test_src, heir_opt_pass_flags = [], t
             "@abseil-py//absl/testing:absltest",
         ],
         tags = tags,
+        type_checking = False,
     )
