@@ -9,11 +9,13 @@ package(
 py_library(
     name = "entrypoint_lib",
     srcs = ["entrypoint.py"],
+    type_checking = False,
 )
 
 py_test(
     name = "test_entrypoint",
     srcs = ["test_entrypoint.py"],
+    type_checking = False,
     deps = [
         ":entrypoint_lib",
     ],

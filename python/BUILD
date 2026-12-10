@@ -155,10 +155,12 @@ py_library(
     name = "heir",
     data = [":heir_pkg"],
     imports = ["heir_pkg"],
+    type_checking = False,
 )
 
 py_test(
     name = "heir_test",
     srcs = ["test/heir_test.py"],
+    type_checking = False,
     deps = [":heir"],
 )

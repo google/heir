@@ -19,6 +19,7 @@ glob_lit_tests(
 py_library(
     name = "test_utils",
     srcs = ["test_utils.py"],
+    type_checking = False,
     deps = ["@heir_pip_deps//jaxite"],
 )
 

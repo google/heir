@@ -10,12 +10,14 @@ package(
 py_binary(
     name = "generate_static_roots",
     srcs = ["generate_static_roots.py"],
+    type_checking = False,
     deps = ["@heir_pip_deps//sympy"],
 )
 
 py_test(
     name = "test_lit_to_bazel",
     srcs = ["test_lit_to_bazel.py"],
+    type_checking = False,
     deps = [
         ":lit_to_bazel_lib",
         "@abseil-py//absl/testing:absltest",
@@ -25,6 +27,7 @@ py_test(
 py_test(
     name = "test_e2e_to_bazel",
     srcs = ["test_e2e_to_bazel.py"],
+    type_checking = False,
     deps = [
         ":e2e_to_bazel_lib",
         "@abseil-py//absl/testing:absltest",
@@ -34,6 +37,7 @@ py_test(
 py_library(
     name = "lit_to_bazel_lib",
     srcs = ["lit_to_bazel_lib.py"],
+    type_checking = False,
     deps = [
         "@heir_pip_deps//fire",
     ],
@@ -42,6 +46,7 @@ py_library(
 py_binary(
     name = "lit_to_bazel",
     srcs = ["lit_to_bazel.py"],
+    type_checking = False,
     deps = [
         ":lit_to_bazel_lib",
         "@heir_pip_deps//fire",
@@ -51,6 +56,7 @@ py_binary(
 py_library(
     name = "e2e_to_bazel_lib",
     srcs = ["e2e_to_bazel_lib.py"],
+    type_checking = False,
     deps = [
         "@heir_pip_deps//fire",
     ],
@@ -59,6 +65,7 @@ py_library(
 py_binary(
     name = "e2e_to_bazel",
     srcs = ["e2e_to_bazel.py"],
+    type_checking = False,
     deps = [
         ":e2e_to_bazel_lib",
         "@heir_pip_deps//fire",
@@ -68,6 +75,7 @@ py_binary(
 py_library(
     name = "get_version",
     srcs = ["get_version.py"],
+    type_checking = False,
     deps = [
         "@heir_pip_deps//requests",
     ],
@@ -76,6 +84,7 @@ py_library(
 py_test(
     name = "test_get_version",
     srcs = ["test_get_version.py"],
+    type_checking = False,
     deps = [
         ":get_version",
         "@abseil-py//absl/testing:absltest",
@@ -85,11 +94,13 @@ py_test(
 py_library(
     name = "first_interaction",
     srcs = ["first_interaction.py"],
+    type_checking = False,
 )
 
 py_test(
     name = "test_first_interaction",
     srcs = ["test_first_interaction.py"],
+    type_checking = False,
     deps = [
         ":first_interaction",
         "@abseil-py//absl/testing:absltest",
