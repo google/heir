@@ -111,16 +111,16 @@ bool emitCompilationTargetOverrides(const llvm::RecordKeeper& records,
 
   os << kOverridePrelude;
 
-  for (const auto& value : targetClass->getValues()) {
-    if (value.isTemplateArg()) {
+  for (const auto* value : targetClass->getAllValues()) {
+    if (value->isTemplateArg()) {
       continue;
     }
-    llvm::StringRef fieldName = value.getName();
+    llvm::StringRef fieldName = value->getName();
     if (fieldName == "backendName") {
       continue;
     }
 
-    const llvm::RecTy* type = value.getType();
+    const llvm::RecTy* type = value->getType();
     if (llvm::isa<llvm::IntRecTy>(type)) {
       os << llvm::formatv(kIntFieldOverride.data(), fieldName);
     } else if (llvm::isa<llvm::StringRecTy>(type)) {
@@ -138,16 +138,16 @@ bool emitCompilationTargetOverrides(const llvm::RecordKeeper& records,
 
   os << kParserPrelude;
 
-  for (const auto& value : targetClass->getValues()) {
-    if (value.isTemplateArg()) {
+  for (const auto* value : targetClass->getAllValues()) {
+    if (value->isTemplateArg()) {
       continue;
     }
-    llvm::StringRef fieldName = value.getName();
+    llvm::StringRef fieldName = value->getName();
     if (fieldName == "backendName") {
       continue;
     }
 
-    const llvm::RecTy* type = value.getType();
+    const llvm::RecTy* type = value->getType();
     if (llvm::isa<llvm::IntRecTy>(type)) {
       os << llvm::formatv(kIntFieldParser.data(), fieldName);
     } else if (llvm::isa<llvm::StringRecTy>(type)) {
@@ -215,13 +215,13 @@ bool emitCompilationTargetStruct(const llvm::RecordKeeper& records,
 
   os << "struct CompilationTarget {\n";
 
-  for (const auto& value : targetClass->getValues()) {
-    if (value.isTemplateArg()) {
+  for (const auto* value : targetClass->getAllValues()) {
+    if (value->isTemplateArg()) {
       continue;
     }
-    llvm::StringRef fieldName = value.getName();
-    const llvm::RecTy* type = value.getType();
-    const llvm::Init* init = value.getValue();
+    llvm::StringRef fieldName = value->getName();
+    const llvm::RecTy* type = value->getType();
+    const llvm::Init* init = value->getValue();
 
     std::string cppType;
     std::string defaultVal = "";
