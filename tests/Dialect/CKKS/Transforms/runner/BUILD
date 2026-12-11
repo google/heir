@@ -10,6 +10,7 @@ package(default_applicable_licenses = ["@heir//:license"])
 py_binary(
     name = "generate_relinearize_test_data",
     srcs = ["generate_relinearize_test_data.py"],
+    type_checking = False,
 )
 
 genrule(

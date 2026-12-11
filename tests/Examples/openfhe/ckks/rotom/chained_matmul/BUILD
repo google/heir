@@ -29,6 +29,7 @@ py_test(
     data = glob(["inputs/*.npz"]) + glob(["results/*.npz"]),
     main = "chained_matmul_test.py",
     tags = ["nofastbuild"],
+    type_checking = False,
     deps = [
         ":chained_matmul_lib",
         "@abseil-py//absl/testing:absltest",
