@@ -153,9 +153,53 @@ static FailureOr<Value> convertToComplexTensor(Location loc, Value input,
   return generic.getResult(0);
 }
 
+static FailureOr<Value> extractComponents(Location loc, Value input,
+                                          PatternRewriter &rewriter,
+                                          bool extractReal = true) {
+  auto inputType = dyn_cast<RankedTensorType>(input.getType());
+
+  if (!inputType || !inputType.hasStaticShape()) return failure();
+
+  auto complexType = dyn_cast<ComplexType>(inputType.getElementType());
+
+  if (!complexType) return failure();
+
+  Type floatType = complexType.getElementType();
+
+  auto outputType = RankedTensorType::get(inputType.getShape(), floatType);
+
+  Value init =
+      rewriter.create<tensor::EmptyOp>(loc, outputType.getShape(), floatType);
+
+  SmallVector<utils::IteratorType> iteratorTypes(inputType.getRank(),
+                                                 utils::IteratorType::parallel);
+
+  SmallVector<AffineMap> indexingMaps = {
+      rewriter.getMultiDimIdentityMap(inputType.getRank()),
+      rewriter.getMultiDimIdentityMap(inputType.getRank())};
+
+  auto generic = rewriter.create<linalg::GenericOp>(
+      loc, TypeRange{outputType}, ValueRange{input}, ValueRange{init},
+      indexingMaps, iteratorTypes,
+      [&](OpBuilder &builder, Location loc, ValueRange args) {
+        Value component;
+
+        if (extractReal) {
+          component = builder.create<complex::ReOp>(loc, args[0]);
+        } else {
+          component = builder.create<complex::ImOp>(loc, args[0]);
+        }
+
+        builder.create<linalg::YieldOp>(loc, component);
+      });
+
+  return generic.getResult(0);
+};
+
 // Extract the real parts from a complex tensor
 // TODO Place the Conjugation Logic here
-// TODO Change to extractParts (could be either real or imaginary)
+// TODO Create a separate function for extrcating real or imaginary parts
+// and use the function here as a helper
 static FailureOr<Value> extractRealParts(Location loc, Value input,
                                          PatternRewriter &rewriter) {
   auto inputType = dyn_cast<RankedTensorType>(input.getType());
@@ -946,7 +990,28 @@ struct ComplexifyCommonLeftMultiplication
                                     ValueRange{Xcomp, ABcomp}, ValueRange{zero})
                                 .getResult(0);
 
-      // TODO extract real and imaginary parts
+      // extract real and imaginary parts
+
+      FailureOr<Value> realResult =
+          extractComponents(loc, complexResult, rewriter, true);
+      FailureOr<Value> imagResult =
+          extractComponents(loc, complexResult, rewriter, false);
+
+      // replace both the original matmuls
+      if (failed(realResult) || failed(imagResult)) return failure();
+
+      Value real = *realResult;
+      Value imag = *imagResult;
+
+      if (real.getType() != matmul.getResult(0).getType() ||
+          imag.getType() != otherMatmul.getResult(0).getType())
+        return failure();
+
+      rewriter.replaceOp(matmul, real);
+      rewriter.replaceOp(otherMatmul, imag);
+
+      // TODO change the shape of the modified outputs to match that of the
+      // original matmuls
 
       return success();
     }
