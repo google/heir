@@ -510,3 +510,67 @@ module attributes {cheddar_gpu.params = #params} {
     return
   }
 }
+
+// -----
+
+#params_mul_err = #cheddar_gpu.params<word = 32, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mul_err} {
+  func.func @test_mul_tensor_requires_buffer(
+      %out: tensor<4x65536xi32>, %lhs: tensor<4x65536xi32>,
+      %rhs: tensor<4x65536xi32>) -> tensor<4x65536xi32> {
+    // expected-error @below {{requires buffer operands; run --one-shot-bufferize before --cheddar-gpu-to-gpu}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul'}}
+    %res = cheddar_gpu.mul %out, %lhs, %rhs : tensor<4x65536xi32> -> tensor<4x65536xi32>
+    return %res : tensor<4x65536xi32>
+  }
+}
+
+// -----
+
+#params_mc_err = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mc_err} {
+  func.func @test_mul_const_prime_offset_out_of_range(
+      %out: memref<1x256xi32>, %in: memref<1x256xi32>, %cst: memref<1xi32>) {
+    // expected-error @below {{prime_offset (2) + main limb count (1) out of range [0, 2]}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_const'}}
+    cheddar_gpu.mul_const %out, %in, %cst <{
+      prime_offset = 2 : i64
+    }> : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mc_overflow = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mc_overflow} {
+  func.func @test_mul_const_prime_offset_overflow(
+      %out: memref<1x256xi32>, %in: memref<1x256xi32>, %cst: memref<1xi32>) {
+    // expected-error @below {{prime_offset (9223372036854775807) + main limb count (1) out of range [0, 2]}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_const'}}
+    cheddar_gpu.mul_const %out, %in, %cst <{
+      prime_offset = 9223372036854775807 : i64
+    }> : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mc_lr_err = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mc_lr_err} {
+  func.func @test_mul_const_limb_range_unsupported(
+      %out: memref<2x256xi32>, %in: memref<2x256xi32>, %cst: memref<2xi32>) {
+    // expected-error @below {{limb ranges are not supported in --cheddar-gpu-to-gpu}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_const'}}
+    cheddar_gpu.mul_const %out, %in, %cst <{
+      out_limb_range = array<i64: 0, 2>,
+      in_limb_range = array<i64: 0, 2>
+    }> : (memref<2x256xi32>, memref<2x256xi32>, memref<2xi32>) -> ()
+    return
+  }
+}
