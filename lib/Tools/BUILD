@@ -155,6 +155,7 @@ cc_library(
         "@heir//lib/Transforms/LayoutPropagation",
         "@heir//lib/Transforms/LayoutPropagation:InterfaceImpl",
         "@heir//lib/Transforms/LinalgCanonicalizations",
+        "@heir//lib/Transforms/LinalgComplexifyMatmulOps",
         "@heir//lib/Transforms/LinalgFuseLinearOps",
         "@heir//lib/Transforms/LowerPolynomialEval",
         "@heir//lib/Transforms/LowerUnpack",
