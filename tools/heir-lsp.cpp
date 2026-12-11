@@ -5,6 +5,7 @@
 #include "lib/Dialect/Cheddar/IR/CheddarDialect.h"
 #include "lib/Dialect/CheddarGPU/IR/CheddarGPUDialect.h"
 #include "lib/Dialect/Comb/IR/CombDialect.h"
+#include "lib/Dialect/CrossTPU/IR/CrossTPUDialect.h"
 #include "lib/Dialect/Debug/IR/DebugDialect.h"
 #include "lib/Dialect/Jaxite/IR/JaxiteDialect.h"
 #include "lib/Dialect/JaxiteWord/IR/JaxiteWordDialect.h"
@@ -54,6 +55,7 @@ int main(int argc, char** argv) {
   registry.insert<cheddar::CheddarDialect>();
   registry.insert<cheddar_gpu::CheddarGPUDialect>();
   registry.insert<comb::CombDialect>();
+  registry.insert<cross_tpu::CrossTPUDialect>();
   registry.insert<debug::DebugDialect>();
   registry.insert<jaxite::JaxiteDialect>();
   registry.insert<jaxiteword::JaxiteWordDialect>();
