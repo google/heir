@@ -35,22 +35,37 @@ using arith::MulIOp;
 using arith::SubFOp;
 using arith::SubIOp;
 
+namespace {
+template <typename OpTy>
+struct OperandAndResultAttrInterfaceModel
+    : public OperandAndResultAttrInterface::ExternalModel<
+          OperandAndResultAttrInterfaceModel<OpTy>, OpTy> {};
+
+template <typename OpTy>
+struct IncreasesMulDepthOpInterfaceModel
+    : public IncreasesMulDepthOpInterface::ExternalModel<
+          IncreasesMulDepthOpInterfaceModel<OpTy>, OpTy> {};
+}  // namespace
+
 void registerOperandAndResultAttrInterface(DialectRegistry& registry) {
   registry.addExtension(+[](MLIRContext* ctx, affine::AffineDialect* dialect) {
-    affine::AffineForOp::attachInterface<OperandAndResultAttrInterface>(*ctx);
+    affine::AffineForOp::attachInterface<
+        OperandAndResultAttrInterfaceModel<affine::AffineForOp>>(*ctx);
   });
   registry.addExtension(+[](MLIRContext* ctx, scf::SCFDialect* dialect) {
-    scf::ForOp::attachInterface<OperandAndResultAttrInterface>(*ctx);
+    scf::ForOp::attachInterface<OperandAndResultAttrInterfaceModel<scf::ForOp>>(
+        *ctx);
   });
   registry.addExtension(+[](MLIRContext* ctx, func::FuncDialect* dialect) {
-    func::CallOp::attachInterface<OperandAndResultAttrInterface>(*ctx);
+    func::CallOp::attachInterface<
+        OperandAndResultAttrInterfaceModel<func::CallOp>>(*ctx);
   });
 }
 
 void registerIncreasesMulDepthOpInterface(DialectRegistry& registry) {
   registry.addExtension(+[](MLIRContext* ctx, arith::ArithDialect* dialect) {
-    MulIOp::attachInterface<IncreasesMulDepthOpInterface>(*ctx);
-    MulFOp::attachInterface<IncreasesMulDepthOpInterface>(*ctx);
+    MulIOp::attachInterface<IncreasesMulDepthOpInterfaceModel<MulIOp>>(*ctx);
+    MulFOp::attachInterface<IncreasesMulDepthOpInterfaceModel<MulFOp>>(*ctx);
   });
 }
 
