@@ -48,6 +48,11 @@ void attachNvptxDataLayout(gpu::GPUModuleOp gpuMod);
 gpu::GPUModuleOp getOrCreateGpuModule(
     ModuleOp module, StringRef moduleName = kCheddarGpuModuleName);
 
+/// Computes the Montgomery inverse q^(-1) mod 2^`word` for an odd modulus `q`
+/// (with `q * qInv == 1 (mod 2^word)`), matching Cheddar's signed Montgomery
+/// reduction convention (`hi - mulhi(lo * qInv, q)`).
+uint64_t computeQInv(uint64_t q, uint32_t word);
+
 /// Finds or creates the global memref for primes inside gpuMod.
 memref::GlobalOp getOrCreateDevicePrimesGlobal(gpu::GPUModuleOp gpuMod,
                                                const ParamsAttr& params,
@@ -56,6 +61,25 @@ memref::GlobalOp getOrCreateDevicePrimesGlobal(gpu::GPUModuleOp gpuMod,
 /// Helper to get Value handle to the device prime global inside a GPU kernel.
 Value getDevicePrimesGlobal(ImplicitLocOpBuilder& b, uint32_t word,
                             size_t totalLimbs = 0);
+
+/// Finds or creates the global memref for Montgomery inverses
+/// (`__cheddar_q_inv`) inside `gpuMod`.
+memref::GlobalOp getOrCreateDeviceQInvGlobal(gpu::GPUModuleOp gpuMod,
+                                             const ParamsAttr& params,
+                                             uint32_t word);
+
+/// Helper to get Value handle to the device `qInv` global inside a GPU kernel.
+Value getDeviceQInvGlobal(ImplicitLocOpBuilder& b, uint32_t word,
+                          int64_t totalLimbs = 0);
+
+/// Emits runtime Montgomery multiplication in [0, q) matching Cheddar's signed
+/// reduction core:
+///   prod = sext(a) * sext(bVal)
+///   m = trunc(prod) * qInv
+///   r = hi(prod) - mulhi_s(m, q)
+///   return (r < 0) ? (r + q) : r
+Value buildMontMulRuntime(ImplicitLocOpBuilder& b, Value a, Value bVal, Value q,
+                          Value qInv);
 
 /// Finds or creates a memoized gpu.func kernel in `gpuMod`.
 gpu::GPUFuncOp getOrCreateKernel(

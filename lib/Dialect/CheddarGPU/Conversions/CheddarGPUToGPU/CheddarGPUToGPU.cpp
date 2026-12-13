@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "lib/Dialect/CheddarGPU/Conversions/CheddarGPUToGPU/KernelBuilders.h"
@@ -96,6 +97,7 @@ struct LimbCoordAndPrime {
   Value coeffIndex;
   // Modulus q loaded from @__cheddar_primes for this thread's limb.
   Value q;
+  Value qInv;
 };
 
 static FailureOr<int64_t> validateLaunchGeometry(Operation* op,
@@ -267,7 +269,8 @@ static ThreadLimbAndCoeff emitThreadLimbAndCoeff(ImplicitLocOpBuilder& ib,
 // auxiliary limbs (>= `numQArg`) into `auxStartArg`.
 static LimbCoordAndPrime emitThreadLimbAndPrime(
     ImplicitLocOpBuilder& ib, int64_t degree, uint32_t word, size_t totalLimbs,
-    Value primeOffsetArg, Value numQArg, Value auxStartArg) {
+    Value primeOffsetArg, Value numQArg, Value auxStartArg,
+    bool needsQInv = false) {
   ThreadLimbAndCoeff coord = emitThreadLimbAndCoeff(ib, degree);
   Type indexType = ib.getIndexType();
 
@@ -286,7 +289,13 @@ static LimbCoordAndPrime emitThreadLimbAndPrime(
   Value primeIndex = arith::IndexCastOp::create(ib, indexType, limbAbsIndex);
   Value primesMemref = getDevicePrimesGlobal(ib, word, totalLimbs);
   Value q = memref::LoadOp::create(ib, primesMemref, ValueRange{primeIndex});
-  return {coord.localLimbIndex, coord.coeffIndex, q};
+  Value qInv;
+  if (needsQInv) {
+    Value qInvMemref =
+        getDeviceQInvGlobal(ib, word, static_cast<int64_t>(totalLimbs));
+    qInv = memref::LoadOp::create(ib, qInvMemref, ValueRange{primeIndex});
+  }
+  return {coord.localLimbIndex, coord.coeffIndex, q, qInv};
 }
 
 // Generic elementwise lowering helper for ops with `outBuffers.size()` output
@@ -295,9 +304,10 @@ static LogicalResult rewriteElementwiseOp(
     Operation* op, PatternRewriter& rewriter, StringRef opName,
     ArrayRef<Value> outBuffers, ArrayRef<Value> inBuffers,
     std::optional<int64_t> numAuxAttr,
-    llvm::function_ref<SmallVector<Value>(ImplicitLocOpBuilder& b,
-                                          ArrayRef<Value> inVals, Value q)>
-        computeFn) {
+    llvm::function_ref<SmallVector<Value>(
+        ImplicitLocOpBuilder& b, ArrayRef<Value> inVals, Value q, Value qInv)>
+        computeFn,
+    bool needsQInv = false) {
   FailureOr<ElementwiseLaunchInfo> infoOr =
       extractElementwiseInfo(op, outBuffers.front().getType(), numAuxAttr);
   if (failed(infoOr)) return failure();
@@ -306,13 +316,15 @@ static LogicalResult rewriteElementwiseOp(
   ImplicitLocOpBuilder b(op->getLoc(), rewriter);
   auto module = op->getParentOfType<ModuleOp>();
   gpu::GPUModuleOp gpuMod = getOrCreateGpuModule(module);
-  // The kernel reads its moduli from @__cheddar_primes. Create the table on
-  // demand, in the module that owns this op's params, so that modules without
-  // any cheddar_gpu ops are left untouched.
-  getOrCreateDevicePrimesGlobal(gpuMod,
-                                module->getAttrOfType<ParamsAttr>(
-                                    CheddarGPUDialect::kCheddarGpuParamsAttr),
-                                info.word);
+  // The kernel reads its moduli (and qInv if needed) from device globals.
+  // Create them on demand in the module that owns this op's params, so that
+  // modules without cheddar_gpu ops or Montgomery ops are left untouched.
+  auto params = module->getAttrOfType<ParamsAttr>(
+      CheddarGPUDialect::kCheddarGpuParamsAttr);
+  getOrCreateDevicePrimesGlobal(gpuMod, params, info.word);
+  if (needsQInv) {
+    getOrCreateDeviceQInvGlobal(gpuMod, params, info.word);
+  }
 
   // Memoize the kernel function. Buffer arguments use a dynamically-sized first
   // axis so the same kernel can process ciphertexts with any limb count.
@@ -349,9 +361,9 @@ static LogicalResult rewriteElementwiseOp(
         Value numQArg = entryBlock->getArgument(argIdx++);
         Value auxStartArg = entryBlock->getArgument(argIdx++);
 
-        LimbCoordAndPrime coord =
-            emitThreadLimbAndPrime(ib, info.degree, info.word, info.totalLimbs,
-                                   primeOffsetArg, numQArg, auxStartArg);
+        LimbCoordAndPrime coord = emitThreadLimbAndPrime(
+            ib, info.degree, info.word, info.totalLimbs, primeOffsetArg,
+            numQArg, auxStartArg, needsQInv);
 
         SmallVector<Value> inVals;
         inVals.reserve(numIn);
@@ -360,7 +372,7 @@ static LogicalResult rewriteElementwiseOp(
               ib, inArg, ValueRange{coord.localLimbIndex, coord.coeffIndex}));
         }
 
-        SmallVector<Value> results = computeFn(ib, inVals, coord.q);
+        SmallVector<Value> results = computeFn(ib, inVals, coord.q, coord.qInv);
         assert(results.size() == numOut && "output count mismatch");
         for (size_t i = 0; i < numOut; ++i) {
           memref::StoreOp::create(
@@ -412,37 +424,39 @@ static Value emitModNeg(ImplicitLocOpBuilder& b, Value in, Value q) {
   return arith::SelectOp::create(b, isGtZero, qSubIn, zero);
 }
 
-// 1. AddOp: out = lhs + rhs mod q
+// AddOp: out = lhs + rhs mod q
 struct ConvertAddOp : public OpRewritePattern<AddOp> {
   using OpRewritePattern<AddOp>::OpRewritePattern;
 
   LogicalResult matchAndRewrite(AddOp op,
                                 PatternRewriter& rewriter) const override {
-    return rewriteElementwiseOp(op, rewriter, "add", {op.getOut()},
-                                {op.getLhs(), op.getRhs()}, op.getNumAux(),
-                                [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
-                                   Value q) -> SmallVector<Value> {
-                                  return {emitModAdd(b, ins[0], ins[1], q)};
-                                });
+    return rewriteElementwiseOp(
+        op, rewriter, "add", {op.getOut()}, {op.getLhs(), op.getRhs()},
+        op.getNumAux(),
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins, Value q,
+           Value /*qInv*/) -> SmallVector<Value> {
+          return {emitModAdd(b, ins[0], ins[1], q)};
+        });
   }
 };
 
-// 2. SubOp: out = lhs - rhs mod q
+// SubOp: out = lhs - rhs mod q
 struct ConvertSubOp : public OpRewritePattern<SubOp> {
   using OpRewritePattern<SubOp>::OpRewritePattern;
 
   LogicalResult matchAndRewrite(SubOp op,
                                 PatternRewriter& rewriter) const override {
-    return rewriteElementwiseOp(op, rewriter, "sub", {op.getOut()},
-                                {op.getLhs(), op.getRhs()}, op.getNumAux(),
-                                [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
-                                   Value q) -> SmallVector<Value> {
-                                  return {emitModSub(b, ins[0], ins[1], q)};
-                                });
+    return rewriteElementwiseOp(
+        op, rewriter, "sub", {op.getOut()}, {op.getLhs(), op.getRhs()},
+        op.getNumAux(),
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins, Value q,
+           Value /*qInv*/) -> SmallVector<Value> {
+          return {emitModSub(b, ins[0], ins[1], q)};
+        });
   }
 };
 
-// 3. NegOp: out = -in mod q
+// NegOp: out = -in mod q
 struct ConvertNegOp : public OpRewritePattern<NegOp> {
   using OpRewritePattern<NegOp>::OpRewritePattern;
 
@@ -452,16 +466,16 @@ struct ConvertNegOp : public OpRewritePattern<NegOp> {
       return op.emitOpError(
           "limb ranges are not supported in --cheddar-gpu-to-gpu");
     }
-    return rewriteElementwiseOp(op, rewriter, "neg", {op.getOut()},
-                                {op.getIn()}, op.getNumAux(),
-                                [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
-                                   Value q) -> SmallVector<Value> {
-                                  return {emitModNeg(b, ins[0], q)};
-                                });
+    return rewriteElementwiseOp(
+        op, rewriter, "neg", {op.getOut()}, {op.getIn()}, op.getNumAux(),
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins, Value q,
+           Value /*qInv*/) -> SmallVector<Value> {
+          return {emitModNeg(b, ins[0], q)};
+        });
   }
 };
 
-// 4. Add2Op: out_bx, out_ax = lhs + rhs mod q
+// Add2Op: out_bx, out_ax = lhs + rhs mod q
 struct ConvertAdd2Op : public OpRewritePattern<Add2Op> {
   using OpRewritePattern<Add2Op>::OpRewritePattern;
 
@@ -475,15 +489,15 @@ struct ConvertAdd2Op : public OpRewritePattern<Add2Op> {
         op, rewriter, "add_2", {op.getOutBx(), op.getOutAx()},
         {op.getLhsBx(), op.getLhsAx(), op.getRhsBx(), op.getRhsAx()},
         op.getNumAux(),
-        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
-           Value q) -> SmallVector<Value> {
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins, Value q,
+           Value /*qInv*/) -> SmallVector<Value> {
           return {emitModAdd(b, ins[0], ins[2], q),
                   emitModAdd(b, ins[1], ins[3], q)};
         });
   }
 };
 
-// 5. Sub2Op: out_bx, out_ax = lhs - rhs mod q
+// Sub2Op: out_bx, out_ax = lhs - rhs mod q
 struct ConvertSub2Op : public OpRewritePattern<Sub2Op> {
   using OpRewritePattern<Sub2Op>::OpRewritePattern;
 
@@ -497,15 +511,15 @@ struct ConvertSub2Op : public OpRewritePattern<Sub2Op> {
         op, rewriter, "sub_2", {op.getOutBx(), op.getOutAx()},
         {op.getLhsBx(), op.getLhsAx(), op.getRhsBx(), op.getRhsAx()},
         op.getNumAux(),
-        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
-           Value q) -> SmallVector<Value> {
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins, Value q,
+           Value /*qInv*/) -> SmallVector<Value> {
           return {emitModSub(b, ins[0], ins[2], q),
                   emitModSub(b, ins[1], ins[3], q)};
         });
   }
 };
 
-// 6. Neg2Op: out_bx, out_ax = -in mod q
+// Neg2Op: out_bx, out_ax = -in mod q
 struct ConvertNeg2Op : public OpRewritePattern<Neg2Op> {
   using OpRewritePattern<Neg2Op>::OpRewritePattern;
 
@@ -518,10 +532,27 @@ struct ConvertNeg2Op : public OpRewritePattern<Neg2Op> {
     return rewriteElementwiseOp(
         op, rewriter, "neg_2", {op.getOutBx(), op.getOutAx()},
         {op.getInBx(), op.getInAx()}, op.getNumAux(),
-        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins,
-           Value q) -> SmallVector<Value> {
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins, Value q,
+           Value /*qInv*/) -> SmallVector<Value> {
           return {emitModNeg(b, ins[0], q), emitModNeg(b, ins[1], q)};
         });
+  }
+};
+
+// MulOp: out = lhs * rhs mod q (Montgomery)
+struct ConvertMulOp : public OpRewritePattern<MulOp> {
+  using OpRewritePattern<MulOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(MulOp op,
+                                PatternRewriter& rewriter) const override {
+    return rewriteElementwiseOp(
+        op, rewriter, "mul", {op.getOut()}, {op.getLhs(), op.getRhs()},
+        op.getNumAux(),
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins, Value q,
+           Value qInv) -> SmallVector<Value> {
+          return {buildMontMulRuntime(b, ins[0], ins[1], q, qInv)};
+        },
+        /*needsQInv=*/true);
   }
 };
 
@@ -530,16 +561,29 @@ template <typename OpTy>
 static LogicalResult rewriteConstElementwiseOp(
     OpTy op, PatternRewriter& rewriter,
     llvm::function_ref<Value(ImplicitLocOpBuilder& b, Value inVal, Value cstVal,
-                             Value q)>
-        computeFn) {
+                             Value q, Value qInv)>
+        computeFn,
+    bool needsQInv = false) {
   if (op.getOutLimbRange() || op.getInLimbRange()) {
     return op.emitOpError(
         "limb ranges are not supported in --cheddar-gpu-to-gpu");
   }
-  FailureOr<ElementwiseLaunchInfo> infoOr = extractElementwiseInfo(
-      op, op.getOut().getType(), /*numAuxAttr=*/std::nullopt);
+  std::optional<int64_t> numAuxAttr;
+  int64_t primeOffset = 0;
+  if constexpr (std::is_same_v<OpTy, MulConstOp>) {
+    numAuxAttr = op.getNumAux();
+    primeOffset = op.getPrimeOffset().value_or(0);
+  }
+  FailureOr<ElementwiseLaunchInfo> infoOr =
+      extractElementwiseInfo(op, op.getOut().getType(), numAuxAttr);
   if (failed(infoOr)) return failure();
   const ElementwiseLaunchInfo& info = *infoOr;
+  if (primeOffset < 0 || primeOffset > info.auxStart ||
+      info.numQ > info.auxStart - primeOffset) {
+    return op.emitOpError(llvm::formatv(
+        "prime_offset ({0}) + main limb count ({1}) out of range [0, {2}]",
+        primeOffset, info.numQ, info.auxStart));
+  }
   // The per-limb constant buffer has its own type, so check it separately.
   auto cstType = cast<MemRefType>(op.getCst().getType());
   if (failed(validateKernelBufferType(op, cstType))) return failure();
@@ -551,10 +595,12 @@ static LogicalResult rewriteConstElementwiseOp(
   // The kernel reads its moduli from @__cheddar_primes. Create the table on
   // demand, in the module that owns this op's params, so that modules without
   // any cheddar_gpu ops are left untouched.
-  getOrCreateDevicePrimesGlobal(gpuMod,
-                                module->template getAttrOfType<ParamsAttr>(
-                                    CheddarGPUDialect::kCheddarGpuParamsAttr),
-                                info.word);
+  auto params = module->template getAttrOfType<ParamsAttr>(
+      CheddarGPUDialect::kCheddarGpuParamsAttr);
+  getOrCreateDevicePrimesGlobal(gpuMod, params, info.word);
+  if (needsQInv) {
+    getOrCreateDeviceQInvGlobal(gpuMod, params, info.word);
+  }
 
   std::string kernelName =
       llvm::formatv("cheddar_gpu_{0}_w{1}_deg{2}", op->getName().stripDialect(),
@@ -582,16 +628,16 @@ static LogicalResult rewriteConstElementwiseOp(
         Value numQArg = entryBlock->getArgument(4);
         Value auxStartArg = entryBlock->getArgument(5);
 
-        LimbCoordAndPrime coord =
-            emitThreadLimbAndPrime(ib, info.degree, info.word, info.totalLimbs,
-                                   primeOffsetArg, numQArg, auxStartArg);
+        LimbCoordAndPrime coord = emitThreadLimbAndPrime(
+            ib, info.degree, info.word, info.totalLimbs, primeOffsetArg,
+            numQArg, auxStartArg, needsQInv);
 
         Value inVal = memref::LoadOp::create(
             ib, inArg, ValueRange{coord.localLimbIndex, coord.coeffIndex});
         Value cstVal = memref::LoadOp::create(ib, cstArg,
                                               ValueRange{coord.localLimbIndex});
 
-        Value res = computeFn(ib, inVal, cstVal, coord.q);
+        Value res = computeFn(ib, inVal, cstVal, coord.q, coord.qInv);
         memref::StoreOp::create(
             ib, res, outArg,
             ValueRange{coord.localLimbIndex, coord.coeffIndex});
@@ -602,7 +648,7 @@ static LogicalResult rewriteConstElementwiseOp(
   Value inDyn = castToDynamicFirstDim(b, op.getLoc(), op.getIn());
   Value cstDyn = castToDynamicFirstDim(b, op.getLoc(), op.getCst());
   Value primeOffsetVal =
-      arith::ConstantIntOp::create(b, /*value=*/0, /*width=*/32);
+      arith::ConstantIntOp::create(b, primeOffset, /*width=*/32);
   Value numQVal = arith::ConstantIntOp::create(b, info.numQ, 32);
   Value auxStartVal = arith::ConstantIntOp::create(b, info.auxStart, 32);
 
@@ -615,7 +661,7 @@ static LogicalResult rewriteConstElementwiseOp(
   return success();
 }
 
-// 7. AddConstOp: out = in + cst mod q
+// AddConstOp: out = in + cst mod q
 struct ConvertAddConstOp : public OpRewritePattern<AddConstOp> {
   using OpRewritePattern<AddConstOp>::OpRewritePattern;
 
@@ -623,13 +669,12 @@ struct ConvertAddConstOp : public OpRewritePattern<AddConstOp> {
                                 PatternRewriter& rewriter) const override {
     return rewriteConstElementwiseOp<AddConstOp>(
         op, rewriter,
-        [](ImplicitLocOpBuilder& b, Value inVal, Value cstVal, Value q) {
-          return emitModAdd(b, inVal, cstVal, q);
-        });
+        [](ImplicitLocOpBuilder& b, Value inVal, Value cstVal, Value q,
+           Value /*qInv*/) { return emitModAdd(b, inVal, cstVal, q); });
   }
 };
 
-// 8. SubConstOp: out = in - cst mod q
+// SubConstOp: out = in - cst mod q
 struct ConvertSubConstOp : public OpRewritePattern<SubConstOp> {
   using OpRewritePattern<SubConstOp>::OpRewritePattern;
 
@@ -637,13 +682,12 @@ struct ConvertSubConstOp : public OpRewritePattern<SubConstOp> {
                                 PatternRewriter& rewriter) const override {
     return rewriteConstElementwiseOp<SubConstOp>(
         op, rewriter,
-        [](ImplicitLocOpBuilder& b, Value inVal, Value cstVal, Value q) {
-          return emitModSub(b, inVal, cstVal, q);
-        });
+        [](ImplicitLocOpBuilder& b, Value inVal, Value cstVal, Value q,
+           Value /*qInv*/) { return emitModSub(b, inVal, cstVal, q); });
   }
 };
 
-// 9. SubOppositeConstOp: out = cst - in mod q
+// SubOppositeConstOp: out = cst - in mod q
 struct ConvertSubOppositeConstOp : public OpRewritePattern<SubOppositeConstOp> {
   using OpRewritePattern<SubOppositeConstOp>::OpRewritePattern;
 
@@ -651,13 +695,28 @@ struct ConvertSubOppositeConstOp : public OpRewritePattern<SubOppositeConstOp> {
                                 PatternRewriter& rewriter) const override {
     return rewriteConstElementwiseOp<SubOppositeConstOp>(
         op, rewriter,
-        [](ImplicitLocOpBuilder& b, Value inVal, Value cstVal, Value q) {
-          return emitModSub(b, cstVal, inVal, q);
-        });
+        [](ImplicitLocOpBuilder& b, Value inVal, Value cstVal, Value q,
+           Value /*qInv*/) { return emitModSub(b, cstVal, inVal, q); });
   }
 };
 
-// 10. CopyOp: out[outStart + l, i] = in[inStart + l, i]
+// MulConstOp: out = in * cst mod q (Montgomery)
+struct ConvertMulConstOp : public OpRewritePattern<MulConstOp> {
+  using OpRewritePattern<MulConstOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(MulConstOp op,
+                                PatternRewriter& rewriter) const override {
+    return rewriteConstElementwiseOp<MulConstOp>(
+        op, rewriter,
+        [](ImplicitLocOpBuilder& b, Value inVal, Value cstVal, Value q,
+           Value qInv) {
+          return buildMontMulRuntime(b, inVal, cstVal, q, qInv);
+        },
+        /*needsQInv=*/true);
+  }
+};
+
+// CopyOp: out[outStart + l, i] = in[inStart + l, i]
 struct ConvertCopyOp : public OpRewritePattern<CopyOp> {
   using OpRewritePattern<CopyOp>::OpRewritePattern;
 
@@ -748,7 +807,7 @@ struct ConvertCopyOp : public OpRewritePattern<CopyOp> {
   }
 };
 
-// 11. ZeroPadOp: zero-fill limb range [start, end)
+// ZeroPadOp: zero-fill limb range [start, end)
 struct ConvertZeroPadOp : public OpRewritePattern<ZeroPadOp> {
   using OpRewritePattern<ZeroPadOp>::OpRewritePattern;
 
@@ -984,7 +1043,7 @@ static LogicalResult rewritePermuteOp(
   return success();
 }
 
-// 12. PermuteOp: Galois automorphism permutation in eval form
+// PermuteOp: Galois automorphism permutation in eval form
 struct ConvertPermuteOp : public OpRewritePattern<PermuteOp> {
   using OpRewritePattern<PermuteOp>::OpRewritePattern;
 
@@ -996,7 +1055,7 @@ struct ConvertPermuteOp : public OpRewritePattern<PermuteOp> {
   }
 };
 
-// 13. Permute2Op: Galois automorphism permutation for two polynomials
+// Permute2Op: Galois automorphism permutation for two polynomials
 struct ConvertPermute2Op : public OpRewritePattern<Permute2Op> {
   using OpRewritePattern<Permute2Op>::OpRewritePattern;
 
@@ -1018,17 +1077,17 @@ struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
 
     RewritePatternSet patterns(context);
     patterns.add<ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op,
-                 ConvertSub2Op, ConvertNeg2Op, ConvertAddConstOp,
-                 ConvertSubConstOp, ConvertSubOppositeConstOp, ConvertCopyOp,
-                 ConvertZeroPadOp, ConvertPermuteOp, ConvertPermute2Op>(
-        context);
+                 ConvertSub2Op, ConvertNeg2Op, ConvertMulOp, ConvertAddConstOp,
+                 ConvertSubConstOp, ConvertSubOppositeConstOp,
+                 ConvertMulConstOp, ConvertCopyOp, ConvertZeroPadOp,
+                 ConvertPermuteOp, ConvertPermute2Op>(context);
 
     ConversionTarget target(*context);
     target.addLegalDialect<arith::ArithDialect, gpu::GPUDialect,
                            LLVM::LLVMDialect, memref::MemRefDialect>();
-    target.addIllegalOp<AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op, AddConstOp,
-                        SubConstOp, SubOppositeConstOp, CopyOp, ZeroPadOp,
-                        PermuteOp, Permute2Op>();
+    target.addIllegalOp<AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op, MulOp,
+                        AddConstOp, SubConstOp, SubOppositeConstOp, MulConstOp,
+                        CopyOp, ZeroPadOp, PermuteOp, Permute2Op>();
 
     if (failed(applyPartialConversion(module, target, std::move(patterns)))) {
       signalPassFailure();

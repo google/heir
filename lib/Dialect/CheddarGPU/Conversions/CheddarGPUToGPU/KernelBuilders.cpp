@@ -9,11 +9,12 @@
 #include "lib/Dialect/CheddarGPU/IR/CheddarGPUDialect.h"
 #include "lib/Dialect/CheddarGPU/Utils/ConstantTables.h"
 #include "lib/Utils/AttributeUtils.h"
-#include "llvm/include/llvm/ADT/ArrayRef.h"               // from @llvm-project
-#include "llvm/include/llvm/ADT/STLFunctionalExtras.h"    // from @llvm-project
-#include "llvm/include/llvm/ADT/SmallVector.h"            // from @llvm-project
-#include "llvm/include/llvm/ADT/StringRef.h"              // from @llvm-project
-#include "mlir/include/mlir/Dialect/Arith/IR/Arith.h"     // from @llvm-project
+#include "llvm/include/llvm/ADT/ArrayRef.h"             // from @llvm-project
+#include "llvm/include/llvm/ADT/STLFunctionalExtras.h"  // from @llvm-project
+#include "llvm/include/llvm/ADT/SmallVector.h"          // from @llvm-project
+#include "llvm/include/llvm/ADT/StringRef.h"            // from @llvm-project
+#include "mlir/include/mlir/Dialect/Arith/IR/Arith.h"   // from @llvm-project
+#include "mlir/include/mlir/Dialect/Arith/IR/ArithAttributes.h"  // from @llvm-project
 #include "mlir/include/mlir/Dialect/DLTI/DLTI.h"          // from @llvm-project
 #include "mlir/include/mlir/Dialect/GPU/IR/GPUDialect.h"  // from @llvm-project
 #include "mlir/include/mlir/Dialect/GPU/IR/GPUDialectDecl.h"  // from @llvm-project
@@ -98,6 +99,55 @@ gpu::GPUModuleOp getOrCreateGpuModule(ModuleOp module, StringRef moduleName) {
   return gpuMod;
 }
 
+uint64_t computeQInv(uint64_t q, uint32_t word) {
+  assert((word == 32 || word == 64) && "word must be 32 or 64");
+  assert((q & 1) == 1 && "q must be an odd integer");
+  // Hensel / Newton-Raphson lifting for q * inv == 1 (mod 2^64).
+  // Starting from 1 bit of precision, 6 iterations cover all 64 bits.
+  uint64_t inv = 1;
+  for (int i = 0; i < 6; ++i) {
+    inv *= 2 - q * inv;
+  }
+  if (word == 32) {
+    return static_cast<uint64_t>(static_cast<uint32_t>(inv));
+  }
+  return inv;
+}
+
+namespace {
+
+Value getDeviceGlobal(ImplicitLocOpBuilder& b, StringRef name, uint32_t word,
+                      int64_t totalLimbs) {
+  MemRefType memrefType;
+  if (auto* parentOp = b.getInsertionBlock()->getParentOp()) {
+    if (auto gpuMod = parentOp->getParentOfType<gpu::GPUModuleOp>()) {
+      if (auto g = gpuMod.lookupSymbol<memref::GlobalOp>(name)) {
+        memrefType = g.getType();
+      }
+    }
+  }
+  if (!memrefType) {
+    Type intType = IntegerType::get(b.getContext(), word);
+    memrefType = MemRefType::get({totalLimbs}, intType);
+  }
+  return memref::GetGlobalOp::create(b, memrefType, name);
+}
+
+Value buildMontReduceParts(ImplicitLocOpBuilder& b, Value lo, Value hi, Value q,
+                           Value qInv) {
+  Type intType = q.getType();
+  Value m = arith::MulIOp::create(b, lo, qInv);
+  auto mulMQ = arith::MulSIExtendedOp::create(b, m, q);
+  Value t = mulMQ.getHigh();
+  Value r = arith::SubIOp::create(b, hi, t);
+  Value zero = arith::ConstantIntOp::create(b, intType, 0);
+  Value isNeg = arith::CmpIOp::create(b, arith::CmpIPredicate::slt, r, zero);
+  Value rPlusQ = arith::AddIOp::create(b, r, q);
+  return arith::SelectOp::create(b, isNeg, rPlusQ, r);
+}
+
+}  // namespace
+
 memref::GlobalOp getOrCreateDevicePrimesGlobal(gpu::GPUModuleOp gpuMod,
                                                const ParamsAttr& params,
                                                uint32_t word) {
@@ -123,19 +173,53 @@ memref::GlobalOp getOrCreateDevicePrimesGlobal(gpu::GPUModuleOp gpuMod,
 
 Value getDevicePrimesGlobal(ImplicitLocOpBuilder& b, uint32_t word,
                             size_t totalLimbs) {
-  MemRefType memrefType;
-  if (auto gpuMod = b.getInsertionBlock()
-                        ->getParentOp()
-                        ->getParentOfType<gpu::GPUModuleOp>()) {
-    if (auto g = gpuMod.lookupSymbol<memref::GlobalOp>("__cheddar_primes")) {
-      memrefType = g.getType();
-    }
+  return getDeviceGlobal(b, "__cheddar_primes", word,
+                         static_cast<int64_t>(totalLimbs));
+}
+
+memref::GlobalOp getOrCreateDeviceQInvGlobal(gpu::GPUModuleOp gpuMod,
+                                             const ParamsAttr& params,
+                                             uint32_t word) {
+  auto qInvGlobal = gpuMod.lookupSymbol<memref::GlobalOp>("__cheddar_q_inv");
+  if (qInvGlobal) {
+    return qInvGlobal;
   }
-  if (!memrefType) {
-    Type intType = IntegerType::get(b.getContext(), word);
-    memrefType = MemRefType::get({static_cast<int64_t>(totalLimbs)}, intType);
+
+  OpBuilder b(gpuMod.getBody(), gpuMod.getBody()->begin());
+  Location loc = gpuMod.getLoc();
+  Type intType = IntegerType::get(gpuMod.getContext(), word);
+  size_t totalLimbs = params.getNumLimbs();
+
+  SmallVector<APInt> qInvVec;
+  qInvVec.reserve(totalLimbs);
+  for (size_t i = 0; i < totalLimbs; ++i) {
+    uint64_t q = params.getPrimeAt(i);
+    qInvVec.push_back(APInt(word, computeQInv(q, word)));
   }
-  return memref::GetGlobalOp::create(b, memrefType, "__cheddar_primes");
+
+  auto tensorType =
+      RankedTensorType::get({static_cast<int64_t>(totalLimbs)}, intType);
+  auto qInvDense = DenseElementsAttr::get(tensorType, qInvVec);
+  auto memrefType =
+      MemRefType::get({static_cast<int64_t>(totalLimbs)}, intType);
+
+  return memref::GlobalOp::create(
+      b, loc, "__cheddar_q_inv", b.getStringAttr("private"), memrefType,
+      qInvDense, /*constant=*/true, /*alignment=*/IntegerAttr());
+}
+
+Value getDeviceQInvGlobal(ImplicitLocOpBuilder& b, uint32_t word,
+                          int64_t totalLimbs) {
+  return getDeviceGlobal(b, "__cheddar_q_inv", word, totalLimbs);
+}
+
+Value buildMontMulRuntime(ImplicitLocOpBuilder& b, Value a, Value bVal, Value q,
+                          Value qInv) {
+  assert(a.getType() == bVal.getType() && a.getType() == q.getType() &&
+         a.getType() == qInv.getType() &&
+         "buildMontMulRuntime operands must have identical integer types");
+  auto mulAB = arith::MulSIExtendedOp::create(b, a, bVal);
+  return buildMontReduceParts(b, mulAB.getLow(), mulAB.getHigh(), q, qInv);
 }
 
 gpu::GPUFuncOp getOrCreateKernel(
