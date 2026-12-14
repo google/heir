@@ -556,3 +556,138 @@ module attributes {cheddar_gpu.params = #params_mul_64} {
     return
   }
 }
+
+// -----
+
+// CHECK-NOT: cheddar_gpu.tensor
+// CHECK-NOT: cheddar_gpu.tensor_square
+
+#params_tensor = #cheddar_gpu.params<word = 32, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_tensor} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-DAG: memref.global "private" constant @__cheddar_primes : memref<4xi32> = dense<[17, 97, 193, 257]>
+  // CHECK-DAG: memref.global "private" constant @__cheddar_q_inv : memref<4xi32> = dense<
+  // CHECK:   gpu.func @cheddar_gpu_tensor_w32_deg65536
+  // CHECK-SAME: (%[[T_OBX:[^:]*]]: memref<?x65536xi32>, %[[T_OAX:[^:]*]]: memref<?x65536xi32>, %[[T_ORX:[^:]*]]: memref<?x65536xi32>,
+  // CHECK-SAME:  %[[T_B1:[^:]*]]: memref<?x65536xi32>, %[[T_A1:[^:]*]]: memref<?x65536xi32>,
+  // CHECK-SAME:  %[[T_B2:[^:]*]]: memref<?x65536xi32>, %[[T_A2:[^:]*]]: memref<?x65536xi32>,
+  // CHECK-SAME:  %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32) kernel {
+  // CHECK:     %[[T_PRIMES:.*]] = memref.get_global @__cheddar_primes : memref<4xi32>
+  // CHECK:     %[[T_Q:.*]] = memref.load %[[T_PRIMES]][%[[T_PIDX:.*]]] : memref<4xi32>
+  // CHECK:     %[[T_QINVS:.*]] = memref.get_global @__cheddar_q_inv : memref<4xi32>
+  // CHECK:     %[[T_QINV:.*]] = memref.load %[[T_QINVS]][%[[T_PIDX]]] : memref<4xi32>
+  // CHECK:     %[[T_VB1:.*]] = memref.load %[[T_B1]]
+  // CHECK:     %[[T_VA1:.*]] = memref.load %[[T_A1]]
+  // CHECK:     %[[T_VB2:.*]] = memref.load %[[T_B2]]
+  // CHECK:     %[[T_VA2:.*]] = memref.load %[[T_A2]]
+  // CHECK:     %[[T_B1SQ:.*]] = arith.subi %[[T_VB1]], %[[T_Q]] : i32
+  // CHECK:     %[[T_S1:.*]] = arith.addi %[[T_B1SQ]], %[[T_VA1]] : i32
+  // CHECK:     %[[T_B2SQ:.*]] = arith.subi %[[T_VB2]], %[[T_Q]] : i32
+  // CHECK:     %[[T_S2:.*]] = arith.addi %[[T_B2SQ]], %[[T_VA2]] : i32
+  // CHECK:     arith.mulsi_extended %[[T_S1]], %[[T_S2]] : i32
+  // CHECK:     arith.mulsi_extended %[[T_VB1]], %[[T_VB2]] : i32
+  // CHECK:     arith.mulsi_extended %[[T_VA1]], %[[T_VA2]] : i32
+  // CHECK:     arith.cmpi ult, %{{.*}}, %{{.*}} : i32
+  // CHECK:     arith.cmpi ult, %{{.*}}, %{{.*}} : i32
+  // CHECK:     memref.store %{{.*}}, %[[T_OBX]]
+  // CHECK:     memref.store %{{.*}}, %[[T_OAX]]
+  // CHECK:     memref.store %{{.*}}, %[[T_ORX]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_tensor_square_w32_deg65536
+  // CHECK-SAME: (%[[TS_OBX:[^:]*]]: memref<?x65536xi32>, %[[TS_OAX:[^:]*]]: memref<?x65536xi32>, %[[TS_ORX:[^:]*]]: memref<?x65536xi32>,
+  // CHECK-SAME:  %[[TS_B:[^:]*]]: memref<?x65536xi32>, %[[TS_A:[^:]*]]: memref<?x65536xi32>,
+  // CHECK-SAME:  %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32) kernel {
+  // CHECK:     %[[TS_VB:.*]] = memref.load %[[TS_B]]
+  // CHECK:     %[[TS_VA:.*]] = memref.load %[[TS_A]]
+  // CHECK:     arith.mulsi_extended %[[TS_VB]], %[[TS_VB]] : i32
+  // CHECK:     arith.mulsi_extended %[[TS_VB]], %[[TS_VA]] : i32
+  // CHECK:     arith.addi %[[TS_BA:.*]], %[[TS_BA]] : i32
+  // CHECK:     arith.mulsi_extended %[[TS_VA]], %[[TS_VA]] : i32
+  // CHECK:     memref.store %{{.*}}, %[[TS_OBX]]
+  // CHECK:     memref.store %{{.*}}, %[[TS_OAX]]
+  // CHECK:     memref.store %{{.*}}, %[[TS_ORX]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_tensor_basic
+  // CHECK-DAG: %[[T0_POFF:.*]] = arith.constant 0 : i32
+  // CHECK-DAG: %[[T0_NUMQ:.*]] = arith.constant 3 : i32
+  // CHECK-DAG: %[[T0_AUX:.*]] = arith.constant 3 : i32
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_tensor_w32_deg65536
+  // CHECK-SAME: %[[T0_POFF]] : i32, %[[T0_NUMQ]] : i32, %[[T0_AUX]] : i32)
+  func.func @test_tensor_basic(
+      %out_bx: memref<3x65536xi32>, %out_ax: memref<3x65536xi32>,
+      %out_rx: memref<3x65536xi32>, %src1_bx: memref<3x65536xi32>,
+      %src1_ax: memref<3x65536xi32>, %src2_bx: memref<3x65536xi32>,
+      %src2_ax: memref<3x65536xi32>) {
+    cheddar_gpu.tensor ins(%src1_bx, %src1_ax, %src2_bx, %src2_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<3x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_tensor_kernel_reuse
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_tensor_w32_deg65536
+  func.func @test_tensor_kernel_reuse(
+      %out_bx: memref<2x65536xi32>, %out_ax: memref<2x65536xi32>,
+      %out_rx: memref<2x65536xi32>, %src1_bx: memref<2x65536xi32>,
+      %src1_ax: memref<2x65536xi32>, %src2_bx: memref<2x65536xi32>,
+      %src2_ax: memref<2x65536xi32>) {
+    cheddar_gpu.tensor ins(%src1_bx, %src1_ax, %src2_bx, %src2_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<2x65536xi32>
+    return
+  }
+
+  // CHECK: func.func @test_tensor_square_basic
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_tensor_square_w32_deg65536
+  func.func @test_tensor_square_basic(
+      %out_bx: memref<3x65536xi32>, %out_ax: memref<3x65536xi32>,
+      %out_rx: memref<3x65536xi32>, %src_bx: memref<3x65536xi32>,
+      %src_ax: memref<3x65536xi32>) {
+    cheddar_gpu.tensor_square ins(%src_bx, %src_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<3x65536xi32>
+    return
+  }
+}
+
+// -----
+
+#params_tensor_64 = #cheddar_gpu.params<word = 64, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_tensor_64} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-DAG: memref.global "private" constant @__cheddar_primes : memref<4xi64> = dense<[17, 97, 193, 257]>
+  // CHECK-DAG: memref.global "private" constant @__cheddar_q_inv : memref<4xi64> = dense<
+  // CHECK:   gpu.func @cheddar_gpu_tensor_w64_deg65536
+  // CHECK:     arith.mulsi_extended %{{.*}}, %{{.*}} : i64
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_tensor_square_w64_deg65536
+  // CHECK:     arith.mulsi_extended %{{.*}}, %{{.*}} : i64
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_tensor_64bit
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_tensor_w64_deg65536
+  func.func @test_tensor_64bit(
+      %out_bx: memref<3x65536xi64>, %out_ax: memref<3x65536xi64>,
+      %out_rx: memref<3x65536xi64>, %src1_bx: memref<3x65536xi64>,
+      %src1_ax: memref<3x65536xi64>, %src2_bx: memref<3x65536xi64>,
+      %src2_ax: memref<3x65536xi64>) {
+    cheddar_gpu.tensor ins(%src1_bx, %src1_ax, %src2_bx, %src2_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<3x65536xi64>
+    return
+  }
+
+  // CHECK: func.func @test_tensor_square_64bit
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_tensor_square_w64_deg65536
+  func.func @test_tensor_square_64bit(
+      %out_bx: memref<3x65536xi64>, %out_ax: memref<3x65536xi64>,
+      %out_rx: memref<3x65536xi64>, %src_bx: memref<3x65536xi64>,
+      %src_ax: memref<3x65536xi64>) {
+    cheddar_gpu.tensor_square ins(%src_bx, %src_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<3x65536xi64>
+    return
+  }
+}

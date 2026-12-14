@@ -298,6 +298,22 @@ static LimbCoordAndPrime emitThreadLimbAndPrime(
   return {coord.localLimbIndex, coord.coeffIndex, q, qInv};
 }
 
+// Montgomery multiplication computes q^(-1) mod 2^word for every modulus in
+// `params`, which only exists when every modulus is odd.
+static LogicalResult validateOddModuli(Operation* op,
+                                       const ParamsAttr& params) {
+  size_t totalLimbs = params.getNumLimbs();
+  for (size_t i = 0; i < totalLimbs; ++i) {
+    uint64_t q = params.getPrimeAt(i);
+    if ((q & 1ULL) == 0) {
+      return op->emitOpError(llvm::formatv(
+          "modulus ({0}) at limb {1} must be odd for Montgomery multiplication",
+          q, i));
+    }
+  }
+  return success();
+}
+
 // Generic elementwise lowering helper for ops with `outBuffers.size()` output
 // buffers and `inBuffers.size()` input buffers (all sharing shape memref<LxN>).
 static LogicalResult rewriteElementwiseOp(
@@ -313,14 +329,16 @@ static LogicalResult rewriteElementwiseOp(
   if (failed(infoOr)) return failure();
   const ElementwiseLaunchInfo& info = *infoOr;
 
-  ImplicitLocOpBuilder b(op->getLoc(), rewriter);
   auto module = op->getParentOfType<ModuleOp>();
+  auto params = module->getAttrOfType<ParamsAttr>(
+      CheddarGPUDialect::kCheddarGpuParamsAttr);
+  if (needsQInv && failed(validateOddModuli(op, params))) return failure();
+
+  ImplicitLocOpBuilder b(op->getLoc(), rewriter);
   gpu::GPUModuleOp gpuMod = getOrCreateGpuModule(module);
   // The kernel reads its moduli (and qInv if needed) from device globals.
   // Create them on demand in the module that owns this op's params, so that
   // modules without cheddar_gpu ops or Montgomery ops are left untouched.
-  auto params = module->getAttrOfType<ParamsAttr>(
-      CheddarGPUDialect::kCheddarGpuParamsAttr);
   getOrCreateDevicePrimesGlobal(gpuMod, params, info.word);
   if (needsQInv) {
     getOrCreateDeviceQInvGlobal(gpuMod, params, info.word);
@@ -588,15 +606,17 @@ static LogicalResult rewriteConstElementwiseOp(
   auto cstType = cast<MemRefType>(op.getCst().getType());
   if (failed(validateKernelBufferType(op, cstType))) return failure();
 
-  ImplicitLocOpBuilder b(op.getLoc(), rewriter);
   auto module = op->template getParentOfType<ModuleOp>();
+  auto params = module->template getAttrOfType<ParamsAttr>(
+      CheddarGPUDialect::kCheddarGpuParamsAttr);
+  if (needsQInv && failed(validateOddModuli(op, params))) return failure();
+
+  ImplicitLocOpBuilder b(op.getLoc(), rewriter);
   gpu::GPUModuleOp gpuMod = getOrCreateGpuModule(module);
 
   // The kernel reads its moduli from @__cheddar_primes. Create the table on
   // demand, in the module that owns this op's params, so that modules without
   // any cheddar_gpu ops are left untouched.
-  auto params = module->template getAttrOfType<ParamsAttr>(
-      CheddarGPUDialect::kCheddarGpuParamsAttr);
   getOrCreateDevicePrimesGlobal(gpuMod, params, info.word);
   if (needsQInv) {
     getOrCreateDeviceQInvGlobal(gpuMod, params, info.word);
@@ -1068,6 +1088,70 @@ struct ConvertPermute2Op : public OpRewritePattern<Permute2Op> {
   }
 };
 
+// TensorOp: out_bx = b1*b2, out_ax = b1*a2 + a1*b2, out_rx = a1*a2
+// Uses Karatsuba multiplication matching Cheddar's `kernel::Tensor`
+// (cheddar/src/core/ElementWise.cu):
+//   s1 = (b1 - q) + a1  in [-q, q - 2]  (fits in signed iW since q < 2^(W-1))
+//   s2 = (b2 - q) + a2  in [-q, q - 2]
+//   s1 * s2 in [-q*(q - 2), q^2] subset [-q * 2^(W-1), q * 2^(W-1) - 1]
+//   out_ax = MontMul(s1, s2) - out_bx - out_rx (mod q)
+struct ConvertTensorOp : public OpRewritePattern<TensorOp> {
+  using OpRewritePattern<TensorOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(TensorOp op,
+                                PatternRewriter& rewriter) const override {
+    if (op.getOutLimbRange()) {
+      return op.emitOpError(
+          "limb ranges are not supported in --cheddar-gpu-to-gpu");
+    }
+    return rewriteElementwiseOp(
+        op, rewriter, "tensor", {op.getOutBx(), op.getOutAx(), op.getOutRx()},
+        {op.getSrc1Bx(), op.getSrc1Ax(), op.getSrc2Bx(), op.getSrc2Ax()},
+        /*numAuxAttr=*/std::nullopt,
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins, Value q,
+           Value qInv) -> SmallVector<Value> {
+          Value b1SubQ = arith::SubIOp::create(b, ins[0], q);
+          Value s1 = arith::AddIOp::create(b, b1SubQ, ins[1]);
+          Value b2SubQ = arith::SubIOp::create(b, ins[2], q);
+          Value s2 = arith::AddIOp::create(b, b2SubQ, ins[3]);
+          Value cross = buildMontMulRuntime(b, s1, s2, q, qInv);
+          Value outBx = buildMontMulRuntime(b, ins[0], ins[2], q, qInv);
+          Value outRx = buildMontMulRuntime(b, ins[1], ins[3], q, qInv);
+          Value outAx = emitModSub(b, cross, outBx, q);
+          outAx = emitModSub(b, outAx, outRx, q);
+          return {outBx, outAx, outRx};
+        },
+        /*needsQInv=*/true);
+  }
+};
+
+// TensorSquareOp: out_bx = b*b, out_ax = 2*b*a, out_rx = a*a
+struct ConvertTensorSquareOp : public OpRewritePattern<TensorSquareOp> {
+  using OpRewritePattern<TensorSquareOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(TensorSquareOp op,
+                                PatternRewriter& rewriter) const override {
+    if (op.getOutLimbRange()) {
+      return op.emitOpError(
+          "limb ranges are not supported in --cheddar-gpu-to-gpu");
+    }
+    return rewriteElementwiseOp(
+        op, rewriter, "tensor_square",
+        {op.getOutBx(), op.getOutAx(), op.getOutRx()},
+        {op.getSrcBx(), op.getSrcAx()},
+        /*numAuxAttr=*/std::nullopt,
+        [](ImplicitLocOpBuilder& b, ArrayRef<Value> ins, Value q,
+           Value qInv) -> SmallVector<Value> {
+          Value outBx = buildMontMulRuntime(b, ins[0], ins[0], q, qInv);
+          Value ba = buildMontMulRuntime(b, ins[0], ins[1], q, qInv);
+          Value outAx = emitModAdd(b, ba, ba, q);
+          Value outRx = buildMontMulRuntime(b, ins[1], ins[1], q, qInv);
+          return {outBx, outAx, outRx};
+        },
+        /*needsQInv=*/true);
+  }
+};
+
 struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
   using impl::CheddarGPUToGPUBase<CheddarGPUToGPU>::CheddarGPUToGPUBase;
 
@@ -1076,18 +1160,21 @@ struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
     ModuleOp module = getOperation();
 
     RewritePatternSet patterns(context);
-    patterns.add<ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op,
-                 ConvertSub2Op, ConvertNeg2Op, ConvertMulOp, ConvertAddConstOp,
-                 ConvertSubConstOp, ConvertSubOppositeConstOp,
-                 ConvertMulConstOp, ConvertCopyOp, ConvertZeroPadOp,
-                 ConvertPermuteOp, ConvertPermute2Op>(context);
+    patterns
+        .add<ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op,
+             ConvertSub2Op, ConvertNeg2Op, ConvertMulOp, ConvertAddConstOp,
+             ConvertSubConstOp, ConvertSubOppositeConstOp, ConvertMulConstOp,
+             ConvertCopyOp, ConvertZeroPadOp, ConvertPermuteOp,
+             ConvertPermute2Op, ConvertTensorOp, ConvertTensorSquareOp>(
+            context);
 
     ConversionTarget target(*context);
     target.addLegalDialect<arith::ArithDialect, gpu::GPUDialect,
                            LLVM::LLVMDialect, memref::MemRefDialect>();
     target.addIllegalOp<AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op, MulOp,
                         AddConstOp, SubConstOp, SubOppositeConstOp, MulConstOp,
-                        CopyOp, ZeroPadOp, PermuteOp, Permute2Op>();
+                        CopyOp, ZeroPadOp, PermuteOp, Permute2Op, TensorOp,
+                        TensorSquareOp>();
 
     if (failed(applyPartialConversion(module, target, std::move(patterns)))) {
       signalPassFailure();

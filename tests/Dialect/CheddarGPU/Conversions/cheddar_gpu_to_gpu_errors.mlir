@@ -574,3 +574,150 @@ module attributes {cheddar_gpu.params = #params_mc_lr_err} {
     return
   }
 }
+
+// -----
+
+module {
+  func.func @test_tensor_missing_params(
+      %out_bx: memref<2x256xi32>, %out_ax: memref<2x256xi32>,
+      %out_rx: memref<2x256xi32>, %s1_bx: memref<2x256xi32>,
+      %s1_ax: memref<2x256xi32>, %s2_bx: memref<2x256xi32>,
+      %s2_ax: memref<2x256xi32>) {
+    // expected-error @below {{missing cheddar_gpu.params on module}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.tensor'}}
+    cheddar_gpu.tensor ins(%s1_bx, %s1_ax, %s2_bx, %s2_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<2x256xi32>
+    return
+  }
+}
+
+// -----
+
+#params_t_lr = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_t_lr} {
+  func.func @test_tensor_limb_range_unsupported(
+      %out_bx: memref<2x256xi32>, %out_ax: memref<2x256xi32>,
+      %out_rx: memref<2x256xi32>, %s1_bx: memref<2x256xi32>,
+      %s1_ax: memref<2x256xi32>, %s2_bx: memref<2x256xi32>,
+      %s2_ax: memref<2x256xi32>) {
+    // expected-error @below {{limb ranges are not supported in --cheddar-gpu-to-gpu}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.tensor'}}
+    cheddar_gpu.tensor ins(%s1_bx, %s1_ax, %s2_bx, %s2_ax)
+        outs(%out_bx, %out_ax, %out_rx) <{
+      out_limb_range = array<i64: 0, 1>
+    }> : memref<2x256xi32>
+    return
+  }
+}
+
+// -----
+
+#params_ts_lr = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_ts_lr} {
+  func.func @test_tensor_square_limb_range_unsupported(
+      %out_bx: memref<2x256xi32>, %out_ax: memref<2x256xi32>,
+      %out_rx: memref<2x256xi32>, %s_bx: memref<2x256xi32>,
+      %s_ax: memref<2x256xi32>) {
+    // expected-error @below {{limb ranges are not supported in --cheddar-gpu-to-gpu}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.tensor_square'}}
+    cheddar_gpu.tensor_square ins(%s_bx, %s_ax)
+        outs(%out_bx, %out_ax, %out_rx) <{
+      out_limb_range = array<i64: 0, 1>
+    }> : memref<2x256xi32>
+    return
+  }
+}
+
+// -----
+
+#params_t_layout = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_t_layout} {
+  func.func @test_tensor_non_identity_layout(
+      %out_bx: memref<1x256xi32, strided<[?, ?], offset: ?>>,
+      %out_ax: memref<1x256xi32, strided<[?, ?], offset: ?>>,
+      %out_rx: memref<1x256xi32, strided<[?, ?], offset: ?>>,
+      %s1_bx: memref<1x256xi32, strided<[?, ?], offset: ?>>,
+      %s1_ax: memref<1x256xi32, strided<[?, ?], offset: ?>>,
+      %s2_bx: memref<1x256xi32, strided<[?, ?], offset: ?>>,
+      %s2_ax: memref<1x256xi32, strided<[?, ?], offset: ?>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.tensor'}}
+    cheddar_gpu.tensor ins(%s1_bx, %s1_ax, %s2_bx, %s2_ax)
+        outs(%out_bx, %out_ax, %out_rx)
+        : memref<1x256xi32, strided<[?, ?], offset: ?>>
+    return
+  }
+}
+
+// -----
+
+#params_t_limbs = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_t_limbs} {
+  func.func @test_tensor_main_limbs_exceed_ter_plus_main(
+      %out_bx: memref<3x256xi32>, %out_ax: memref<3x256xi32>,
+      %out_rx: memref<3x256xi32>, %s1_bx: memref<3x256xi32>,
+      %s1_ax: memref<3x256xi32>, %s2_bx: memref<3x256xi32>,
+      %s2_ax: memref<3x256xi32>) {
+    // expected-error @below {{main limb count (3) exceeds module params ter + main limb count (2)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.tensor'}}
+    cheddar_gpu.tensor ins(%s1_bx, %s1_ax, %s2_bx, %s2_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<3x256xi32>
+    return
+  }
+}
+
+// -----
+
+#params_ts_deg = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_ts_deg} {
+  func.func @test_tensor_square_degree_mismatch(
+      %out_bx: memref<1x128xi32>, %out_ax: memref<1x128xi32>,
+      %out_rx: memref<1x128xi32>, %s_bx: memref<1x128xi32>,
+      %s_ax: memref<1x128xi32>) {
+    // expected-error @below {{operand degree (128) does not match module params degree (256)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.tensor_square'}}
+    cheddar_gpu.tensor_square ins(%s_bx, %s_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<1x128xi32>
+    return
+  }
+}
+
+// -----
+
+#params_t_even_main = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [96], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_t_even_main} {
+  func.func @test_tensor_even_main_modulus(
+      %out_bx: memref<1x256xi32>, %out_ax: memref<1x256xi32>,
+      %out_rx: memref<1x256xi32>, %s1_bx: memref<1x256xi32>,
+      %s1_ax: memref<1x256xi32>, %s2_bx: memref<1x256xi32>,
+      %s2_ax: memref<1x256xi32>) {
+    // expected-error @below {{modulus (96) at limb 1 must be odd for Montgomery multiplication}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.tensor'}}
+    cheddar_gpu.tensor ins(%s1_bx, %s1_ax, %s2_bx, %s2_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<1x256xi32>
+    return
+  }
+}
+
+// -----
+
+#params_ts_even_aux = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [256], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_ts_even_aux} {
+  func.func @test_tensor_square_even_aux_modulus(
+      %out_bx: memref<1x256xi32>, %out_ax: memref<1x256xi32>,
+      %out_rx: memref<1x256xi32>, %s_bx: memref<1x256xi32>,
+      %s_ax: memref<1x256xi32>) {
+    // expected-error @below {{modulus (256) at limb 2 must be odd for Montgomery multiplication}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.tensor_square'}}
+    cheddar_gpu.tensor_square ins(%s_bx, %s_ax)
+        outs(%out_bx, %out_ax, %out_rx) : memref<1x256xi32>
+    return
+  }
+}
