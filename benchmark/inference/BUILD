@@ -12,18 +12,21 @@ py_library(
     name = "registry",
     srcs = ["registry.py"],
     data = ["models.toml"],
+    # copybara: type_checking = False
 )
 
 py_library(
     name = "test_helpers",
     testonly = True,
     srcs = ["test_helpers.py"],
+    # copybara: type_checking = False
     deps = [":registry"],
 )
 
 py_test(
     name = "registry_test",
     srcs = ["registry_test.py"],
+    # copybara: type_checking = False
     deps = [
         ":registry",
         ":test_helpers",
