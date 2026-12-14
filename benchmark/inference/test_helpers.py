@@ -1,8 +1,15 @@
 """Shared test fixtures and stubs for benchmark/inference unit tests."""
 
+import hashlib
+import http.server
+import json
 import pathlib
+import threading
+from typing import Any
 
+from benchmark.inference import fetch
 from benchmark.inference import registry
+from benchmark.inference import store
 
 COMMIT, REV_DS, REV_M1, REV_M2 = "1" * 40, "a" * 40, "b" * 40, "c" * 40
 RUN_ID = f"20261126T001000Z_{COMMIT}"
@@ -55,3 +62,79 @@ pipelines = ["p_heir", "p_two"]
   if toml_path is not None:
     toml_path.write_text(text, encoding="utf-8")
   return registry.parse_registry(text)
+
+
+def seed_fetched_model(
+    rs: store.ResultStore, model: registry.Model
+) -> pathlib.Path:
+  data = {
+      "config.json": b'{"num_channels": 3, "image_size": 32}',
+      "model.safetensors": b"weights",
+      "preprocessor_config.json": b'{"size": {"height": 32, "width": 32}}',
+  }
+  mdir = fetch.entry_dir_for(rs, "model", model.id, model.source.revision)
+  mdir.mkdir(parents=True, exist_ok=True)
+  mfiles = []
+  for rel in sorted(model.source.files):
+    blob = data.get(rel, b"stub")
+    (mdir / rel).parent.mkdir(parents=True, exist_ok=True)
+    (mdir / rel).write_bytes(blob)
+    mfiles.append({
+        "path": rel,
+        "sha256": hashlib.sha256(blob).hexdigest(),
+        "size_bytes": len(blob),
+        "url": (
+            f"https://huggingface.co/{model.source.repo}/"
+            f"resolve/{model.source.revision}/{rel}"
+        ),
+    })
+  (mdir / "manifest.json").write_text(
+      json.dumps({
+          "kind": "model",
+          "id": model.id,
+          "repo": model.source.repo,
+          "revision": model.source.revision,
+          "files": mfiles,
+      }),
+      encoding="utf-8",
+  )
+  return mdir
+
+
+class MockHFServer:
+
+  def __init__(self, routes: dict[str, Any]):
+    class Handler(http.server.BaseHTTPRequestHandler):
+
+      def log_message(self, *args):
+        del args
+
+      def do_GET(self):  # pylint: disable=invalid-name
+        entry = routes.get(self.path)
+        if callable(entry):
+          entry(self)
+        else:
+          body = b"not found" if entry is None else entry
+          self.send_response(404 if entry is None else 200)
+          self.send_header("Content-Length", str(len(body)))
+          self.end_headers()
+          self.wfile.write(body)
+
+    self._httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    self._thread = threading.Thread(
+        target=self._httpd.serve_forever, daemon=True
+    )
+
+  @property
+  def base_url(self) -> str:
+    h, port = self._httpd.server_address
+    return f"http://{h}:{port}"
+
+  def __enter__(self):
+    self._thread.start()
+    return self
+
+  def __exit__(self, *args):
+    self._httpd.shutdown()
+    self._httpd.server_close()
+    self._thread.join(timeout=5)
