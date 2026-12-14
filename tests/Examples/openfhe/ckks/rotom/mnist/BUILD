@@ -34,6 +34,7 @@ py_test(
         "nofastbuild",
         "requires-mem:28g",
     ],
+    # copybara: type_checking = False
     deps = [
         ":mnist_rotom_openfhe_pybind",
         "@abseil-py//absl/testing:absltest",
