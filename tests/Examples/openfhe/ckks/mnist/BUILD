@@ -31,6 +31,7 @@ py_test(
         "nofastbuild",  # openfhe is slow unless -c opt
         "requires-mem:28g",
     ],
+    # copybara: type_checking = False
     deps = [
         ":mnist_openfhe_pybind",
         "@abseil-py//absl/testing:absltest",
