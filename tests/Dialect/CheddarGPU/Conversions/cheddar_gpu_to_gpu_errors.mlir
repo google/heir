@@ -721,3 +721,232 @@ module attributes {cheddar_gpu.params = #params_ts_even_aux} {
     return
   }
 }
+
+// -----
+
+module {
+  func.func @test_permute_accum_missing_params(
+      %out: memref<1x256xi32>, %s0: memref<1x256xi32>) {
+    // expected-error @below {{missing cheddar_gpu.params on module}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum'}}
+    cheddar_gpu.permute_accum %out, srcs(%s0) <{
+      galois_factors = array<i64: 5>
+    }> : (memref<1x256xi32>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa_layout = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa_layout} {
+  func.func @test_permute_accum_non_identity_layout(
+      %out: memref<1x256xi32, strided<[?, ?], offset: ?>>,
+      %s0: memref<1x256xi32, strided<[?, ?], offset: ?>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum'}}
+    cheddar_gpu.permute_accum %out, srcs(%s0) <{
+      galois_factors = array<i64: 5>
+    }> : (memref<1x256xi32, strided<[?, ?], offset: ?>>, memref<1x256xi32, strided<[?, ?], offset: ?>>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa_deg = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa_deg} {
+  func.func @test_permute_accum_degree_mismatch(
+      %out: memref<1x128xi32>, %s0: memref<1x128xi32>) {
+    // expected-error @below {{operand degree (128) does not match module params degree (256)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum'}}
+    cheddar_gpu.permute_accum %out, srcs(%s0) <{
+      galois_factors = array<i64: 5>
+    }> : (memref<1x128xi32>, memref<1x128xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa_word = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa_word} {
+  func.func @test_permute_accum_word_mismatch(
+      %out: memref<1x256xi64>, %s0: memref<1x256xi64>) {
+    // expected-error @below {{operand bitwidth (64) does not match module params word (32)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum'}}
+    cheddar_gpu.permute_accum %out, srcs(%s0) <{
+      galois_factors = array<i64: 5>
+    }> : (memref<1x256xi64>, memref<1x256xi64>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa_aux = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa_aux} {
+  func.func @test_permute_accum_num_aux_exceeds_alpha(
+      %out: memref<2x256xi32>, %s0: memref<2x256xi32>) {
+    // expected-error @below {{num_aux (2) exceeds module params aux limb count (1)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum'}}
+    cheddar_gpu.permute_accum %out, srcs(%s0) <{
+      galois_factors = array<i64: 5>,
+      num_aux = 2 : i64
+    }> : (memref<2x256xi32>, memref<2x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa_act = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257, 259], level_config = [[[1 : i32, 1 : i32]]], alpha = 2, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa_act} {
+  func.func @test_permute_accum_num_aux_exceeds_active_limbs(
+      %out: memref<2x256xi32>, %s0: memref<2x256xi32>) {
+    // expected-error @below {{num_aux (2) exceeds active limb count (1)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum'}}
+    cheddar_gpu.permute_accum %out, srcs(%s0) <{
+      galois_factors = array<i64: 5>,
+      out_limb_range = array<i64: 0, 1>,
+      num_aux = 2 : i64
+    }> : (memref<2x256xi32>, memref<2x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa_poff = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa_poff} {
+  func.func @test_permute_accum_prime_offset_out_of_range(
+      %out: memref<1x256xi32>, %s0: memref<1x256xi32>) {
+    // expected-error @below {{prime_offset (2) + main limb count (1) out of range [0, 2]}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum'}}
+    cheddar_gpu.permute_accum %out, srcs(%s0) <{
+      galois_factors = array<i64: 5>,
+      prime_offset = 2 : i64
+    }> : (memref<1x256xi32>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa2_limbs = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa2_limbs} {
+  func.func @test_permute_accum_2_main_limbs_exceed(
+      %out_bx: memref<3x256xi32>, %out_ax: memref<3x256xi32>,
+      %sb0: memref<3x256xi32>, %sa0: memref<3x256xi32>) {
+    // expected-error @below {{main limb count (3) exceeds module params ter + main limb count (2)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum_2'}}
+    cheddar_gpu.permute_accum_2 %out_bx, %out_ax, srcs_bx(%sb0), srcs_ax(%sa0) <{
+      galois_factors = array<i64: 5>
+    }> : (memref<3x256xi32>, memref<3x256xi32>, memref<3x256xi32>, memref<3x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa2_mem = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa2_mem} {
+  func.func @test_permute_accum_2_non_default_memory_space(
+      %out_bx: memref<1x256xi32, 1>, %out_ax: memref<1x256xi32, 1>,
+      %sb0: memref<1x256xi32, 1>, %sa0: memref<1x256xi32, 1>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum_2'}}
+    cheddar_gpu.permute_accum_2 %out_bx, %out_ax, srcs_bx(%sb0), srcs_ax(%sa0) <{
+      galois_factors = array<i64: 5>
+    }> : (memref<1x256xi32, 1>, memref<1x256xi32, 1>, memref<1x256xi32, 1>, memref<1x256xi32, 1>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa_gal = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa_gal} {
+  func.func @test_permute_accum_even_galois(
+      %out: memref<1x256xi32>, %s0: memref<1x256xi32>, %s1: memref<1x256xi32>) {
+    // expected-error @below {{galois factor (2) must be an odd integer in [1, 512)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum'}}
+    cheddar_gpu.permute_accum %out, srcs(%s0, %s1) <{
+      galois_factors = array<i64: 5, 2>
+    }> : (memref<1x256xi32>, memref<1x256xi32>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa_gal_oor = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa_gal_oor} {
+  func.func @test_permute_accum_galois_out_of_range(
+      %out: memref<1x256xi32>, %s0: memref<1x256xi32>) {
+    // expected-error @below {{galois factor (513) must be an odd integer in [1, 512)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum'}}
+    cheddar_gpu.permute_accum %out, srcs(%s0) <{
+      galois_factors = array<i64: 513>
+    }> : (memref<1x256xi32>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa_inplace = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa_inplace} {
+  func.func @test_permute_accum_in_place_src(%buf: memref<1x256xi32>) {
+    // expected-error @below {{in-place permutation is not supported}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum'}}
+    cheddar_gpu.permute_accum %buf, srcs(%buf) <{
+      galois_factors = array<i64: 5>
+    }> : (memref<1x256xi32>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa2_dup = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa2_dup} {
+  func.func @test_permute_accum_2_duplicate_outputs(
+      %out: memref<1x256xi32>, %sb0: memref<1x256xi32>, %sa0: memref<1x256xi32>) {
+    // expected-error @below {{output buffers must be distinct}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum_2'}}
+    cheddar_gpu.permute_accum_2 %out, %out, srcs_bx(%sb0), srcs_ax(%sa0) <{
+      galois_factors = array<i64: 5>
+    }> : (memref<1x256xi32>, memref<1x256xi32>, memref<1x256xi32>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa_src_shift = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa_src_shift} {
+  func.func @test_permute_accum_in_place_src_with_limb_range(
+      %buf: memref<3x256xi32>) {
+    // expected-error @below {{in-place permutation is not supported}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.permute_accum'}}
+    cheddar_gpu.permute_accum %buf, srcs(%buf) <{
+      galois_factors = array<i64: 5>,
+      out_limb_range = array<i64: 2, 1>
+    }> : (memref<3x256xi32>, memref<3x256xi32>) -> ()
+    return
+  }
+}

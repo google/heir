@@ -691,3 +691,193 @@ module attributes {cheddar_gpu.params = #params_tensor_64} {
     return
   }
 }
+
+// -----
+
+// CHECK-NOT: cheddar_gpu.permute_accum
+// CHECK-NOT: cheddar_gpu.permute_accum_2
+
+#params_pa = #cheddar_gpu.params<word = 32, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-DAG: memref.global "private" constant @__cheddar_primes : memref<4xi32> = dense<[17, 97, 193, 257]>
+  // CHECK-NOT: @__cheddar_q_inv
+  // CHECK:   gpu.func @cheddar_gpu_permute_accum_w32_deg65536_k2
+  // CHECK-SAME: (%[[PA_OUT:[^:]*]]: memref<?x65536xi32>, %[[PA_S0:[^:]*]]: memref<?x65536xi32>, %[[PA_S1:[^:]*]]: memref<?x65536xi32>, %[[PA_G0:[^:]*]]: i32, %[[PA_G1:[^:]*]]: i32, %[[PA_OST:[^:]*]]: i32, %[[PA_POFF:[^:]*]]: i32, %[[PA_NUMQ:[^:]*]]: i32, %[[PA_AUX:[^:]*]]: i32) kernel {
+  // CHECK:     %[[PA_PRIMES:.*]] = memref.get_global @__cheddar_primes : memref<4xi32>
+  // CHECK:     %[[PA_Q:.*]] = memref.load %[[PA_PRIMES]]
+  // CHECK:     %[[PA_OST_IDX:.*]] = arith.index_cast %[[PA_OST]] : i32 to index
+  // CHECK:     %[[PA_LIMB:.*]] = arith.addi %{{.*}}, %[[PA_OST_IDX]] : index
+  // CHECK:     %[[PA_BREV0:.*]] = llvm.intr.bitreverse(%{{.*}}) : (i32) -> i32
+  // CHECK:     %[[PA_SH0:.*]] = arith.shrui %[[PA_BREV0]], %{{.*}} : i32
+  // CHECK:     %[[PA_ONE:.*]] = arith.constant 1 : i32
+  // CHECK:     %[[PA_E:.*]] = arith.addi %[[PA_SH0]], %[[PA_ONE]] : i32
+  // CHECK:     %[[PA_P0:.*]] = arith.muli %[[PA_E]], %[[PA_G0]] : i32
+  // CHECK:     %[[PA_PM1_0:.*]] = arith.subi %[[PA_P0]], %[[PA_ONE]] : i32
+  // CHECK:     %[[PA_BREV1:.*]] = llvm.intr.bitreverse(%[[PA_PM1_0]]) : (i32) -> i32
+  // CHECK:     %[[PA_SH1:.*]] = arith.shrui %[[PA_BREV1]], %{{.*}} : i32
+  // CHECK:     %[[PA_V0:.*]] = memref.load %[[PA_S0]][%[[PA_LIMB]], %{{.*}}]
+  // CHECK:     %[[PA_P1:.*]] = arith.muli %[[PA_E]], %[[PA_G1]] : i32
+  // CHECK:     %[[PA_PM1_1:.*]] = arith.subi %[[PA_P1]], %[[PA_ONE]] : i32
+  // CHECK:     %[[PA_BREV2:.*]] = llvm.intr.bitreverse(%[[PA_PM1_1]]) : (i32) -> i32
+  // CHECK:     %[[PA_SH2:.*]] = arith.shrui %[[PA_BREV2]], %{{.*}} : i32
+  // CHECK:     %[[PA_V1:.*]] = memref.load %[[PA_S1]][%[[PA_LIMB]], %{{.*}}]
+  // CHECK:     %[[PA_SUM:.*]] = arith.addi %[[PA_V0]], %[[PA_V1]] : i32
+  // CHECK:     %[[PA_GE:.*]] = arith.cmpi uge, %[[PA_SUM]], %[[PA_Q]] : i32
+  // CHECK:     %[[PA_SUB:.*]] = arith.subi %[[PA_SUM]], %[[PA_Q]] : i32
+  // CHECK:     %[[PA_RES:.*]] = arith.select %[[PA_GE]], %[[PA_SUB]], %[[PA_SUM]] : i32
+  // CHECK:     memref.store %[[PA_RES]], %[[PA_OUT]][%[[PA_LIMB]], %{{.*}}]
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_permute_accum_w32_deg65536_k2_acc
+  // CHECK-SAME: (%[[PAA_OUT:[^:]*]]: memref<?x65536xi32>, %[[PAA_ACC:[^:]*]]: memref<?x65536xi32>, %[[PAA_S0:[^:]*]]: memref<?x65536xi32>, %[[PAA_S1:[^:]*]]: memref<?x65536xi32>, %{{.*}}: i32, %{{.*}}: i32, %[[PAA_OST:[^:]*]]: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32) kernel {
+  // CHECK:     %[[PAA_OST_IDX:.*]] = arith.index_cast %[[PAA_OST]] : i32 to index
+  // CHECK:     %[[PAA_LIMB:.*]] = arith.addi %{{.*}}, %[[PAA_OST_IDX]] : index
+  // CHECK:     %[[PAA_VA:.*]] = memref.load %[[PAA_ACC]][%[[PAA_LIMB]], %{{.*}}]
+  // CHECK:     %[[PAA_V0:.*]] = memref.load %[[PAA_S0]][%[[PAA_LIMB]], %{{.*}}]
+  // CHECK:     arith.addi %[[PAA_VA]], %[[PAA_V0]] : i32
+  // CHECK:     %[[PAA_V1:.*]] = memref.load %[[PAA_S1]][%[[PAA_LIMB]], %{{.*}}]
+  // CHECK:     arith.addi %{{.*}}, %[[PAA_V1]] : i32
+  // CHECK:     memref.store %{{.*}}, %[[PAA_OUT]][%[[PAA_LIMB]], %{{.*}}]
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_permute_accum_2_w32_deg65536_k2
+  // CHECK-SAME: (%[[PA2_OBX:[^:]*]]: memref<?x65536xi32>, %[[PA2_OAX:[^:]*]]: memref<?x65536xi32>, %[[PA2_SB0:[^:]*]]: memref<?x65536xi32>, %[[PA2_SA0:[^:]*]]: memref<?x65536xi32>, %[[PA2_SB1:[^:]*]]: memref<?x65536xi32>, %[[PA2_SA1:[^:]*]]: memref<?x65536xi32>, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32) kernel {
+  // CHECK:     memref.load %[[PA2_SB0]]
+  // CHECK:     memref.load %[[PA2_SA0]]
+  // CHECK:     memref.load %[[PA2_SB1]]
+  // CHECK:     memref.load %[[PA2_SA1]]
+  // CHECK:     memref.store %{{.*}}, %[[PA2_OBX]]
+  // CHECK:     memref.store %{{.*}}, %[[PA2_OAX]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_permute_accum_2_w32_deg65536_k2_acc
+  // CHECK-SAME: (%{{.*}}: memref<?x65536xi32>, %{{.*}}: memref<?x65536xi32>, %{{.*}}: memref<?x65536xi32>, %{{.*}}: memref<?x65536xi32>, %{{.*}}: memref<?x65536xi32>, %{{.*}}: memref<?x65536xi32>, %{{.*}}: memref<?x65536xi32>, %{{.*}}: memref<?x65536xi32>, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32) kernel {
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_permute_accum_basic
+  // CHECK-DAG: %[[PA0_G0:.*]] = arith.constant 5 : i32
+  // CHECK-DAG: %[[PA0_G1:.*]] = arith.constant 25 : i32
+  // CHECK-DAG: %[[PA0_OST:.*]] = arith.constant 0 : i32
+  // CHECK-DAG: %[[PA0_POFF:.*]] = arith.constant 0 : i32
+  // CHECK-DAG: %[[PA0_NUMQ:.*]] = arith.constant 3 : i32
+  // CHECK-DAG: %[[PA0_AUX:.*]] = arith.constant 3 : i32
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_permute_accum_w32_deg65536_k2
+  // CHECK-SAME: %[[PA0_G0]] : i32, %[[PA0_G1]] : i32, %[[PA0_OST]] : i32, %[[PA0_POFF]] : i32, %[[PA0_NUMQ]] : i32, %[[PA0_AUX]] : i32)
+  func.func @test_permute_accum_basic(
+      %out: memref<3x65536xi32>, %s0: memref<3x65536xi32>,
+      %s1: memref<3x65536xi32>) {
+    cheddar_gpu.permute_accum %out, srcs(%s0, %s1) <{
+      galois_factors = array<i64: 5, 25>
+    }> : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_permute_accum_with_acc_and_ranges
+  // CHECK-DAG: %[[PAR_GRID:.*]] = arith.constant 768 : index
+  // CHECK-DAG: %[[PAR_G0:.*]] = arith.constant 5 : i32
+  // CHECK-DAG: %[[PAR_G1:.*]] = arith.constant 125 : i32
+  // CHECK-DAG: %[[PAR_OST:.*]] = arith.constant 1 : i32
+  // CHECK-DAG: %[[PAR_POFF:.*]] = arith.constant 1 : i32
+  // CHECK-DAG: %[[PAR_NUMQ:.*]] = arith.constant 2 : i32
+  // CHECK-DAG: %[[PAR_AUX:.*]] = arith.constant 3 : i32
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_permute_accum_w32_deg65536_k2_acc blocks in (%[[PAR_GRID]], %{{.*}}, %{{.*}}) threads in (%{{.*}}, %{{.*}}, %{{.*}}) args({{.*}}%[[PAR_G0]] : i32, %[[PAR_G1]] : i32, %[[PAR_OST]] : i32, %[[PAR_POFF]] : i32, %[[PAR_NUMQ]] : i32, %[[PAR_AUX]] : i32)
+  func.func @test_permute_accum_with_acc_and_ranges(
+      %out: memref<4x65536xi32>, %acc: memref<4x65536xi32>,
+      %s0: memref<4x65536xi32>, %s1: memref<4x65536xi32>) {
+    cheddar_gpu.permute_accum %out, acc(%acc), srcs(%s0, %s1) <{
+      galois_factors = array<i64: 5, 125>,
+      out_limb_range = array<i64: 1, 3>,
+      prime_offset = 1 : i64,
+      num_aux = 1 : i64
+    }> : (memref<4x65536xi32>, memref<4x65536xi32>, memref<4x65536xi32>, memref<4x65536xi32>) -> ()
+    return
+  }
+
+  // In-place accumulation (`acc == out`) is safe for any `out_limb_range`,
+  // since `acc` and `out` are both indexed at `localLimb + outStart`.
+  // CHECK: func.func @test_permute_accum_in_place_acc
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_permute_accum_w32_deg65536_k2_acc
+  func.func @test_permute_accum_in_place_acc(
+      %acc: memref<3x65536xi32>, %s0: memref<3x65536xi32>,
+      %s1: memref<3x65536xi32>) {
+    cheddar_gpu.permute_accum %acc, acc(%acc), srcs(%s0, %s1) <{
+      galois_factors = array<i64: 5, 25>,
+      out_limb_range = array<i64: 1, 2>
+    }> : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_permute_accum_2_basic
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_permute_accum_2_w32_deg65536_k2
+  func.func @test_permute_accum_2_basic(
+      %out_bx: memref<3x65536xi32>, %out_ax: memref<3x65536xi32>,
+      %sb0: memref<3x65536xi32>, %sa0: memref<3x65536xi32>,
+      %sb1: memref<3x65536xi32>, %sa1: memref<3x65536xi32>) {
+    cheddar_gpu.permute_accum_2 %out_bx, %out_ax, srcs_bx(%sb0, %sb1),
+        srcs_ax(%sa0, %sa1) <{
+      galois_factors = array<i64: 5, 125>
+    }> : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_permute_accum_2_with_acc
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_permute_accum_2_w32_deg65536_k2_acc
+  func.func @test_permute_accum_2_with_acc(
+      %out_bx: memref<4x65536xi32>, %out_ax: memref<4x65536xi32>,
+      %acc_bx: memref<4x65536xi32>, %acc_ax: memref<4x65536xi32>,
+      %sb0: memref<4x65536xi32>, %sa0: memref<4x65536xi32>,
+      %sb1: memref<4x65536xi32>, %sa1: memref<4x65536xi32>) {
+    cheddar_gpu.permute_accum_2 %out_bx, %out_ax, acc(%acc_bx, %acc_ax),
+        srcs_bx(%sb0, %sb1), srcs_ax(%sa0, %sa1) <{
+      galois_factors = array<i64: 5, 25>,
+      num_aux = 1 : i64
+    }> : (memref<4x65536xi32>, memref<4x65536xi32>, memref<4x65536xi32>, memref<4x65536xi32>, memref<4x65536xi32>, memref<4x65536xi32>, memref<4x65536xi32>, memref<4x65536xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_pa_64 = #cheddar_gpu.params<word = 64, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_pa_64} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-DAG: memref.global "private" constant @__cheddar_primes : memref<4xi64> = dense<[17, 97, 193, 257]>
+  // CHECK-NOT: @__cheddar_q_inv
+  // CHECK:   gpu.func @cheddar_gpu_permute_accum_w64_deg65536_k2_acc
+  // CHECK:     arith.addi %{{.*}}, %{{.*}} : i64
+  // CHECK:     arith.cmpi uge, %{{.*}}, %{{.*}} : i64
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_permute_accum_2_w64_deg65536_k2
+  // CHECK:     arith.addi %{{.*}}, %{{.*}} : i64
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_permute_accum_64bit
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_permute_accum_w64_deg65536_k2_acc
+  func.func @test_permute_accum_64bit(
+      %out: memref<3x65536xi64>, %acc: memref<3x65536xi64>,
+      %s0: memref<3x65536xi64>, %s1: memref<3x65536xi64>) {
+    cheddar_gpu.permute_accum %out, acc(%acc), srcs(%s0, %s1) <{
+      galois_factors = array<i64: 5, 25>
+    }> : (memref<3x65536xi64>, memref<3x65536xi64>, memref<3x65536xi64>, memref<3x65536xi64>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_permute_accum_2_64bit
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_permute_accum_2_w64_deg65536_k2
+  func.func @test_permute_accum_2_64bit(
+      %out_bx: memref<3x65536xi64>, %out_ax: memref<3x65536xi64>,
+      %sb0: memref<3x65536xi64>, %sa0: memref<3x65536xi64>,
+      %sb1: memref<3x65536xi64>, %sa1: memref<3x65536xi64>) {
+    cheddar_gpu.permute_accum_2 %out_bx, %out_ax, srcs_bx(%sb0, %sb1),
+        srcs_ax(%sa0, %sa1) <{
+      galois_factors = array<i64: 5, 25>
+    }> : (memref<3x65536xi64>, memref<3x65536xi64>, memref<3x65536xi64>, memref<3x65536xi64>, memref<3x65536xi64>, memref<3x65536xi64>) -> ()
+    return
+  }
+}
