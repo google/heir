@@ -142,6 +142,27 @@ static FailureOr<int64_t> validateLaunchGeometry(Operation* op,
   return totalThreads;
 }
 
+// Rejects any buffer shared between `outBuffers` (writing
+// `[outStart, outStart + outCount)`) and `srcBuffers` (reading
+// `[srcStart, srcStart + srcCount)`) when the two limb ranges overlap.
+static LogicalResult validateNoOverlappingBufferAlias(
+    Operation* op, ArrayRef<Value> outBuffers, int64_t outStart,
+    int64_t outCount, ValueRange srcBuffers, int64_t srcStart, int64_t srcCount,
+    StringRef errorMsg) {
+  assert(outStart >= 0 && srcStart >= 0 && "limb offsets must be non-negative");
+  bool disjoint = (outStart >= srcStart) ? (outStart - srcStart >= srcCount)
+                                         : (srcStart - outStart >= outCount);
+  if (outCount <= 0 || srcCount <= 0 || disjoint) {
+    return success();
+  }
+  for (Value srcBuf : srcBuffers) {
+    if (llvm::is_contained(outBuffers, srcBuf)) {
+      return op->emitOpError(errorMsg);
+    }
+  }
+  return success();
+}
+
 struct ValidatedPolyBuffer {
   // Module-level FHE parameters extracted from cheddar_gpu.params.
   ModuleParams modParams;
@@ -742,6 +763,151 @@ struct ConvertMulConstOp : public OpRewritePattern<MulConstOp> {
   }
 };
 
+// MulImaginaryUnitOp:
+//   out[outStart + l, i] = in[inStart + l, i] *
+//       (i < N/2 ? i_unit[outStart + l] : -i_unit[outStart + l]) mod q
+struct ConvertMulImaginaryUnitOp : public OpRewritePattern<MulImaginaryUnitOp> {
+  using OpRewritePattern<MulImaginaryUnitOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(MulImaginaryUnitOp op,
+                                PatternRewriter& rewriter) const override {
+    FailureOr<ValidatedPolyBuffer> validated =
+        validatePolyBufferWithParams(op, op.getOut().getType());
+    if (failed(validated)) return failure();
+
+    auto iunitType = cast<MemRefType>(op.getIUnit().getType());
+    if (failed(validateKernelBufferType(op, iunitType))) return failure();
+
+    const ModuleParams& modParams = validated->modParams;
+    MemRefType outType = validated->memrefType;
+    int64_t degree = modParams.degree;
+    uint32_t word = modParams.word;
+    size_t totalLimbs = modParams.params.getNumLimbs();
+
+    int64_t outStart = 0;
+    int64_t outCount = outType.getDimSize(0);
+    if (auto range = op.getOutLimbRange()) {
+      outStart = (*range)[0];
+      outCount = (*range)[1];
+    }
+    int64_t inStart = 0;
+    int64_t inCount = outType.getDimSize(0);
+    if (auto range = op.getInLimbRange()) {
+      inStart = (*range)[0];
+      inCount = (*range)[1];
+    }
+    if (inCount != outCount) {
+      return op.emitOpError("mul_imag_unit limb count mismatch");
+    }
+
+    // Reject overlapping shifted in-place multiplication, which would race
+    // across GPU blocks. Unshifted `out == in` (`outStart == inStart`) and
+    // disjoint slices are safe because each thread writes its own `(limb,
+    // coeff)` slot.
+    if (outStart != inStart &&
+        failed(validateNoOverlappingBufferAlias(
+            op, {op.getOut()}, outStart, outCount, {op.getIn()}, inStart,
+            inCount,
+            "overlapping shifted in-place mul_imag_unit is not supported"))) {
+      return failure();
+    }
+
+    int64_t alpha = static_cast<int64_t>(modParams.params.getAux().size());
+    int64_t auxStart = static_cast<int64_t>(totalLimbs) - alpha;
+    if (outCount > auxStart) {
+      return op.emitOpError(llvm::formatv(
+          "main limb count ({0}) exceeds module params ter + main limb count "
+          "({1})",
+          outCount, auxStart));
+    }
+    if (outStart < 0 || outStart > auxStart - outCount) {
+      return op.emitOpError(llvm::formatv(
+          "out_limb_range [{0}, {1}] exceeds module params ter + main limb "
+          "count ({2})",
+          outStart, outCount, auxStart));
+    }
+
+    FailureOr<int64_t> totalThreads =
+        validateLaunchGeometry(op, outCount, degree);
+    if (failed(totalThreads)) return failure();
+    if (failed(validateOddModuli(op, modParams.params))) return failure();
+
+    ImplicitLocOpBuilder b(op.getLoc(), rewriter);
+    auto module = op->getParentOfType<ModuleOp>();
+    gpu::GPUModuleOp gpuMod = getOrCreateGpuModule(module);
+    getOrCreateDevicePrimesGlobal(gpuMod, modParams.params, word);
+    getOrCreateDeviceQInvGlobal(gpuMod, modParams.params, word);
+
+    std::string kernelName =
+        llvm::formatv("cheddar_gpu_mul_iunit_w{0}_deg{1}", word, degree);
+
+    Type elemType = outType.getElementType();
+    auto dynMemrefType =
+        MemRefType::get({ShapedType::kDynamic, degree}, elemType);
+    auto dynCstMemrefType = MemRefType::get({ShapedType::kDynamic}, elemType);
+    Type indexType = b.getIndexType();
+    auto kernelType = FunctionType::get(
+        b.getContext(),
+        {dynMemrefType, dynMemrefType, dynCstMemrefType, indexType, indexType},
+        {});
+
+    gpu::GPUFuncOp kernelFunc = getOrCreateKernel(
+        gpuMod, kernelName, kernelType,
+        [&](OpBuilder& kb, Location loc, Block* entryBlock) {
+          ImplicitLocOpBuilder ib(loc, kb);
+          Value outArg = entryBlock->getArgument(0);
+          Value inArg = entryBlock->getArgument(1);
+          Value iunitArg = entryBlock->getArgument(2);
+          Value outStartArg = entryBlock->getArgument(3);
+          Value inStartArg = entryBlock->getArgument(4);
+
+          ThreadLimbAndCoeff coord = emitThreadLimbAndCoeff(ib, degree);
+          Value outLimb =
+              arith::AddIOp::create(ib, coord.localLimbIndex, outStartArg);
+          Value inLimb =
+              arith::AddIOp::create(ib, coord.localLimbIndex, inStartArg);
+
+          Value primesMemref = getDevicePrimesGlobal(ib, word, totalLimbs);
+          Value qInvMemref =
+              getDeviceQInvGlobal(ib, word, static_cast<int64_t>(totalLimbs));
+          Value q =
+              memref::LoadOp::create(ib, primesMemref, ValueRange{outLimb});
+          Value qInv =
+              memref::LoadOp::create(ib, qInvMemref, ValueRange{outLimb});
+
+          Value inVal = memref::LoadOp::create(
+              ib, inArg, ValueRange{inLimb, coord.coeffIndex});
+          Value psiVal =
+              memref::LoadOp::create(ib, iunitArg, ValueRange{outLimb});
+
+          Value cHalfDegree = arith::ConstantIndexOp::create(ib, degree / 2);
+          Value isSecondHalf = arith::CmpIOp::create(
+              ib, arith::CmpIPredicate::uge, coord.coeffIndex, cHalfDegree);
+          Value negPsi = emitModNeg(ib, psiVal, q);
+          Value factor =
+              arith::SelectOp::create(ib, isSecondHalf, negPsi, psiVal);
+          Value res = buildMontMulRuntime(ib, inVal, factor, q, qInv);
+
+          memref::StoreOp::create(ib, res, outArg,
+                                  ValueRange{outLimb, coord.coeffIndex});
+          gpu::ReturnOp::create(ib);
+        });
+
+    Value outDyn = castToDynamicFirstDim(b, op.getLoc(), op.getOut());
+    Value inDyn = castToDynamicFirstDim(b, op.getLoc(), op.getIn());
+    Value iunitDyn = castToDynamicFirstDim(b, op.getLoc(), op.getIUnit());
+    Value outStartVal = arith::ConstantIndexOp::create(b, outStart);
+    Value inStartVal = arith::ConstantIndexOp::create(b, inStart);
+
+    emit1DLaunch(b, kernelFunc, *totalThreads,
+                 ValueRange{outDyn, inDyn, iunitDyn, outStartVal, inStartVal},
+                 kBlockDim);
+
+    rewriter.eraseOp(op);
+    return success();
+  }
+};
+
 // CopyOp: out[outStart + l, i] = in[inStart + l, i]
 struct ConvertCopyOp : public OpRewritePattern<CopyOp> {
   using OpRewritePattern<CopyOp>::OpRewritePattern;
@@ -905,27 +1071,6 @@ static LogicalResult validateDistinctOutputBuffers(Operation* op,
       if (outBuffers[i] == outBuffers[j]) {
         return op->emitOpError("output buffers must be distinct");
       }
-    }
-  }
-  return success();
-}
-
-// Rejects any buffer shared between `outBuffers` (writing
-// `[outStart, outStart + outCount)`) and `srcBuffers` (reading
-// `[srcStart, srcStart + srcCount)`) when the two limb ranges overlap.
-static LogicalResult validateNoOverlappingBufferAlias(
-    Operation* op, ArrayRef<Value> outBuffers, int64_t outStart,
-    int64_t outCount, ValueRange srcBuffers, int64_t srcStart, int64_t srcCount,
-    StringRef errorMsg) {
-  assert(outStart >= 0 && srcStart >= 0 && "limb offsets must be non-negative");
-  bool disjoint = (outStart >= srcStart) ? (outStart - srcStart >= srcCount)
-                                         : (srcStart - outStart >= outCount);
-  if (outCount <= 0 || srcCount <= 0 || disjoint) {
-    return success();
-  }
-  for (Value srcBuf : srcBuffers) {
-    if (llvm::is_contained(outBuffers, srcBuf)) {
-      return op->emitOpError(errorMsg);
     }
   }
   return success();
@@ -1866,24 +2011,24 @@ struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
     ModuleOp module = getOperation();
 
     RewritePatternSet patterns(context);
-    patterns
-        .add<ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op,
-             ConvertSub2Op, ConvertNeg2Op, ConvertMulOp, ConvertAddConstOp,
-             ConvertSubConstOp, ConvertSubOppositeConstOp, ConvertMulConstOp,
-             ConvertCPAccumOp, ConvertCPAccumAddOp, ConvertCPAccum2Op,
-             ConvertCPAccumAdd2Op, ConvertCopyOp, ConvertZeroPadOp,
-             ConvertPermuteOp, ConvertPermute2Op, ConvertPermuteAccumOp,
-             ConvertPermuteAccum2Op, ConvertTensorOp, ConvertTensorSquareOp>(
-            context);
+    patterns.add<
+        ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op, ConvertSub2Op,
+        ConvertNeg2Op, ConvertMulOp, ConvertAddConstOp, ConvertSubConstOp,
+        ConvertSubOppositeConstOp, ConvertMulConstOp, ConvertMulImaginaryUnitOp,
+        ConvertCPAccumOp, ConvertCPAccumAddOp, ConvertCPAccum2Op,
+        ConvertCPAccumAdd2Op, ConvertCopyOp, ConvertZeroPadOp, ConvertPermuteOp,
+        ConvertPermute2Op, ConvertPermuteAccumOp, ConvertPermuteAccum2Op,
+        ConvertTensorOp, ConvertTensorSquareOp>(context);
 
     ConversionTarget target(*context);
     target.addLegalDialect<arith::ArithDialect, gpu::GPUDialect,
                            LLVM::LLVMDialect, memref::MemRefDialect>();
-    target.addIllegalOp<
-        AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op, MulOp, AddConstOp,
-        SubConstOp, SubOppositeConstOp, MulConstOp, CPAccumOp, CPAccumAddOp,
-        CPAccum2Op, CPAccumAdd2Op, CopyOp, ZeroPadOp, PermuteOp, Permute2Op,
-        PermuteAccumOp, PermuteAccum2Op, TensorOp, TensorSquareOp>();
+    target.addIllegalOp<AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op, MulOp,
+                        AddConstOp, SubConstOp, SubOppositeConstOp, MulConstOp,
+                        MulImaginaryUnitOp, CPAccumOp, CPAccumAddOp, CPAccum2Op,
+                        CPAccumAdd2Op, CopyOp, ZeroPadOp, PermuteOp, Permute2Op,
+                        PermuteAccumOp, PermuteAccum2Op, TensorOp,
+                        TensorSquareOp>();
 
     if (failed(applyPartialConversion(module, target, std::move(patterns)))) {
       signalPassFailure();

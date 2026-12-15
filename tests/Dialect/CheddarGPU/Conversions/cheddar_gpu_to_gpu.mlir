@@ -1089,3 +1089,105 @@ module attributes {cheddar_gpu.params = #params_cpa_64} {
     return
   }
 }
+
+// -----
+
+// CHECK-NOT: cheddar_gpu.mul_imag_unit
+
+#params_iunit = #cheddar_gpu.params<word = 32, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_iunit} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-DAG: memref.global "private" constant @__cheddar_primes : memref<4xi32> = dense<[17, 97, 193, 257]>
+  // CHECK-DAG: memref.global "private" constant @__cheddar_q_inv : memref<4xi32> = dense<
+  // CHECK:   gpu.func @cheddar_gpu_mul_iunit_w32_deg65536
+  // CHECK-SAME: (%[[IU_OUT:[^:]*]]: memref<?x65536xi32>, %[[IU_IN:[^:]*]]: memref<?x65536xi32>, %[[IU_VEC:[^:]*]]: memref<?xi32>, %[[IU_OST:[^:]*]]: index, %[[IU_IST:[^:]*]]: index) kernel {
+  // CHECK:     %[[IU_COEFF:.*]] = arith.index_cast %{{.*}} : i32 to index
+  // CHECK:     %[[IU_LLIMB:.*]] = arith.index_cast %{{.*}} : i32 to index
+  // CHECK:     %[[IU_OLIMB:.*]] = arith.addi %[[IU_LLIMB]], %[[IU_OST]] : index
+  // CHECK:     %[[IU_ILIMB:.*]] = arith.addi %[[IU_LLIMB]], %[[IU_IST]] : index
+  // CHECK:     %[[IU_PRIMES:.*]] = memref.get_global @__cheddar_primes : memref<4xi32>
+  // CHECK:     %[[IU_QINVS:.*]] = memref.get_global @__cheddar_q_inv : memref<4xi32>
+  // CHECK:     %[[IU_Q:.*]] = memref.load %[[IU_PRIMES]][%[[IU_OLIMB]]] : memref<4xi32>
+  // CHECK:     %[[IU_QINV:.*]] = memref.load %[[IU_QINVS]][%[[IU_OLIMB]]] : memref<4xi32>
+  // CHECK:     %[[IU_VAL:.*]] = memref.load %[[IU_IN]][%[[IU_ILIMB]], %[[IU_COEFF]]] : memref<?x65536xi32>
+  // CHECK:     %[[IU_PSI:.*]] = memref.load %[[IU_VEC]][%[[IU_OLIMB]]] : memref<?xi32>
+  // CHECK:     %[[IU_HALF:.*]] = arith.constant 32768 : index
+  // CHECK:     %[[IU_SEC:.*]] = arith.cmpi uge, %[[IU_COEFF]], %[[IU_HALF]] : index
+  // CHECK:     %[[IU_GT0:.*]] = arith.cmpi ugt, %[[IU_PSI]], %{{.*}} : i32
+  // CHECK:     %[[IU_QSUB:.*]] = arith.subi %[[IU_Q]], %[[IU_PSI]] : i32
+  // CHECK:     %[[IU_NEG:.*]] = arith.select %[[IU_GT0]], %[[IU_QSUB]], %{{.*}} : i32
+  // CHECK:     %[[IU_FAC:.*]] = arith.select %[[IU_SEC]], %[[IU_NEG]], %[[IU_PSI]] : i32
+  // CHECK:     arith.mulsi_extended %[[IU_VAL]], %[[IU_FAC]] : i32
+  // CHECK:     memref.store %{{.*}}, %[[IU_OUT]][%[[IU_OLIMB]], %[[IU_COEFF]]] : memref<?x65536xi32>
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK-NOT: gpu.func @cheddar_gpu_mul_iunit_w32_deg65536
+
+  // CHECK: func.func @test_mul_imag_unit_basic
+  // CHECK-DAG: %[[IU0_OST:.*]] = arith.constant 0 : index
+  // CHECK-DAG: %[[IU0_IST:.*]] = arith.constant 0 : index
+  // CHECK-DAG: %[[IU0_GRID:.*]] = arith.constant 768 : index
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mul_iunit_w32_deg65536 blocks in (%[[IU0_GRID]], %{{.*}}, %{{.*}}) threads in (%{{.*}}, %{{.*}}, %{{.*}}) args({{.*}}%[[IU0_OST]] : index, %[[IU0_IST]] : index)
+  func.func @test_mul_imag_unit_basic(
+      %out: memref<3x65536xi32>, %in: memref<3x65536xi32>,
+      %i_unit: memref<3xi32>) {
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit
+        : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_mul_imag_unit_limb_ranges
+  // CHECK-DAG: %[[IU1_OST:.*]] = arith.constant 1 : index
+  // CHECK-DAG: %[[IU1_IST:.*]] = arith.constant 0 : index
+  // CHECK-DAG: %[[IU1_GRID:.*]] = arith.constant 512 : index
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mul_iunit_w32_deg65536 blocks in (%[[IU1_GRID]], %{{.*}}, %{{.*}}) threads in (%{{.*}}, %{{.*}}, %{{.*}}) args({{.*}}%[[IU1_OST]] : index, %[[IU1_IST]] : index)
+  func.func @test_mul_imag_unit_limb_ranges(
+      %out: memref<3x65536xi32>, %in: memref<3x65536xi32>,
+      %i_unit: memref<3xi32>) {
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit <{
+      in_limb_range = array<i64: 0, 2>,
+      out_limb_range = array<i64: 1, 2>
+    }> : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_mul_imag_unit_in_place
+  // CHECK-DAG: %[[IU2_OST:.*]] = arith.constant 1 : index
+  // CHECK-DAG: %[[IU2_IST:.*]] = arith.constant 1 : index
+  // CHECK-DAG: %[[IU2_GRID:.*]] = arith.constant 512 : index
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mul_iunit_w32_deg65536 blocks in (%[[IU2_GRID]], %{{.*}}, %{{.*}}) threads in (%{{.*}}, %{{.*}}, %{{.*}}) args({{.*}}%[[IU2_OST]] : index, %[[IU2_IST]] : index)
+  func.func @test_mul_imag_unit_in_place(
+      %buf: memref<3x65536xi32>, %i_unit: memref<3xi32>) {
+    cheddar_gpu.mul_imag_unit %buf, %buf, %i_unit <{
+      in_limb_range = array<i64: 1, 2>,
+      out_limb_range = array<i64: 1, 2>
+    }> : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_iunit_64 = #cheddar_gpu.params<word = 64, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_iunit_64} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-DAG: memref.global "private" constant @__cheddar_primes : memref<4xi64> = dense<[17, 97, 193, 257]>
+  // CHECK-DAG: memref.global "private" constant @__cheddar_q_inv : memref<4xi64> = dense<
+  // CHECK:   gpu.func @cheddar_gpu_mul_iunit_w64_deg65536
+  // CHECK:     arith.cmpi ugt, %{{.*}}, %{{.*}} : i64
+  // CHECK:     arith.mulsi_extended %{{.*}}, %{{.*}} : i64
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_mul_imag_unit_64bit
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mul_iunit_w64_deg65536
+  func.func @test_mul_imag_unit_64bit(
+      %out: memref<3x65536xi64>, %in: memref<3x65536xi64>,
+      %i_unit: memref<3xi64>) {
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit
+        : (memref<3x65536xi64>, memref<3x65536xi64>, memref<3xi64>) -> ()
+    return
+  }
+}

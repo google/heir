@@ -1161,3 +1161,174 @@ module attributes {cheddar_gpu.params = #params_cpa_even} {
     return
   }
 }
+
+// -----
+
+module {
+  func.func @test_mul_imag_unit_missing_params(
+      %out: memref<1x256xi32>, %in: memref<1x256xi32>, %i_unit: memref<1xi32>) {
+    // expected-error @below {{missing cheddar_gpu.params on module}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_imag_unit'}}
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit
+        : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_iu_deg = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_iu_deg} {
+  func.func @test_mul_imag_unit_degree_mismatch(
+      %out: memref<1x128xi32>, %in: memref<1x128xi32>, %i_unit: memref<1xi32>) {
+    // expected-error @below {{operand degree (128) does not match module params degree (256)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_imag_unit'}}
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit
+        : (memref<1x128xi32>, memref<1x128xi32>, memref<1xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_iu_word = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_iu_word} {
+  func.func @test_mul_imag_unit_word_mismatch(
+      %out: memref<1x256xi64>, %in: memref<1x256xi64>, %i_unit: memref<1xi64>) {
+    // expected-error @below {{operand bitwidth (64) does not match module params word (32)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_imag_unit'}}
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit
+        : (memref<1x256xi64>, memref<1x256xi64>, memref<1xi64>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_iu_layout = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_iu_layout} {
+  func.func @test_mul_imag_unit_iunit_non_identity_layout(
+      %out: memref<1x256xi32>, %in: memref<1x256xi32>,
+      %i_unit: memref<1xi32, strided<[?], offset: ?>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_imag_unit'}}
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit
+        : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32, strided<[?], offset: ?>>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_iu_mem = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_iu_mem} {
+  func.func @test_mul_imag_unit_out_non_default_memory_space(
+      %out: memref<1x256xi32, 1>, %in: memref<1x256xi32, 1>,
+      %i_unit: memref<1xi32>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_imag_unit'}}
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit
+        : (memref<1x256xi32, 1>, memref<1x256xi32, 1>, memref<1xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_iu_cnt = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_iu_cnt} {
+  func.func @test_mul_imag_unit_limb_count_mismatch(
+      %out: memref<2x256xi32>, %in: memref<2x256xi32>, %i_unit: memref<2xi32>) {
+    // expected-error @below {{mul_imag_unit limb count mismatch}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_imag_unit'}}
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit <{
+      in_limb_range = array<i64: 0, 1>,
+      out_limb_range = array<i64: 0, 2>
+    }> : (memref<2x256xi32>, memref<2x256xi32>, memref<2xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_iu_main = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257, 259], level_config = [[[1 : i32, 1 : i32]]], alpha = 2, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_iu_main} {
+  func.func @test_mul_imag_unit_main_limbs_exceed(
+      %out: memref<4x256xi32>, %in: memref<4x256xi32>, %i_unit: memref<4xi32>) {
+    // expected-error @below {{main limb count (4) exceeds module params ter + main limb count (2)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_imag_unit'}}
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit
+        : (memref<4x256xi32>, memref<4x256xi32>, memref<4xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_iu_poff = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_iu_poff} {
+  func.func @test_mul_imag_unit_out_limb_range_exceeds_main(
+      %out: memref<3x256xi32>, %in: memref<3x256xi32>, %i_unit: memref<3xi32>) {
+    // expected-error @below {{out_limb_range [2, 1] exceeds module params ter + main limb count (2)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_imag_unit'}}
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit <{
+      in_limb_range = array<i64: 0, 1>,
+      out_limb_range = array<i64: 2, 1>
+    }> : (memref<3x256xi32>, memref<3x256xi32>, memref<3xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_iu_alias = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_iu_alias} {
+  func.func @test_mul_imag_unit_overlapping_shifted_in_place(
+      %buf: memref<3x256xi32>, %i_unit: memref<3xi32>) {
+    // expected-error @below {{overlapping shifted in-place mul_imag_unit is not supported}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_imag_unit'}}
+    cheddar_gpu.mul_imag_unit %buf, %buf, %i_unit <{
+      in_limb_range = array<i64: 0, 2>,
+      out_limb_range = array<i64: 1, 2>
+    }> : (memref<3x256xi32>, memref<3x256xi32>, memref<3xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_iu_grid = #cheddar_gpu.params<word = 32, log_n = 6, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_iu_grid} {
+  func.func @test_mul_imag_unit_grid_truncation(
+      %out: memref<1x64xi32>, %in: memref<1x64xi32>, %i_unit: memref<1xi32>) {
+    // expected-error @below {{total threads (64) must be positive and divisible by block dimension (256)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_imag_unit'}}
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit
+        : (memref<1x64xi32>, memref<1x64xi32>, memref<1xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_iu_even = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [96], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_iu_even} {
+  func.func @test_mul_imag_unit_even_modulus(
+      %out: memref<1x256xi32>, %in: memref<1x256xi32>, %i_unit: memref<1xi32>) {
+    // expected-error @below {{modulus (96) at limb 1 must be odd for Montgomery multiplication}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mul_imag_unit'}}
+    cheddar_gpu.mul_imag_unit %out, %in, %i_unit
+        : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32>) -> ()
+    return
+  }
+}
