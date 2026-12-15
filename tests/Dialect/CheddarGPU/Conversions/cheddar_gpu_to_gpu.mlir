@@ -881,3 +881,211 @@ module attributes {cheddar_gpu.params = #params_pa_64} {
     return
   }
 }
+
+// -----
+
+// CHECK-NOT: cheddar_gpu.cp_accum
+// CHECK-NOT: cheddar_gpu.cp_accum_add
+// CHECK-NOT: cheddar_gpu.cp_accum_2
+// CHECK-NOT: cheddar_gpu.cp_accum_add_2
+
+#params_cpa = #cheddar_gpu.params<word = 32, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-DAG: memref.global "private" constant @__cheddar_primes : memref<4xi32> = dense<[17, 97, 193, 257]>
+  // CHECK-DAG: memref.global "private" constant @__cheddar_q_inv : memref<4xi32> = dense<
+  // CHECK:   gpu.func @cheddar_gpu_cp_accum_w32_deg65536_k2_r2_r1
+  // CHECK-SAME: (%[[CPA_OUT:[^:]*]]: memref<?x65536xi32>, %[[CPA_C0:[^:]*]]: memref<?x65536xi32>, %[[CPA_P0:[^:]*]]: memref<?x65536xi32>, %[[CPA_C1:[^:]*]]: memref<?x65536xi32>, %[[CPA_P1:[^:]*]]: memref<?xi32>, %[[CPA_OST:[^:]*]]: i32, %[[CPA_POFF:[^:]*]]: i32, %[[CPA_NUMQ:[^:]*]]: i32, %[[CPA_AUX:[^:]*]]: i32, %[[CPA_COFF0:[^:]*]]: i32, %[[CPA_CAUX0:[^:]*]]: i32, %[[CPA_MOFF0:[^:]*]]: i32, %[[CPA_MAUX0:[^:]*]]: i32, %[[CPA_COFF1:[^:]*]]: i32, %[[CPA_CAUX1:[^:]*]]: i32, %[[CPA_MOFF1:[^:]*]]: i32, %[[CPA_MAUX1:[^:]*]]: i32) kernel {
+  // CHECK:     %[[CPA_PRIMES:.*]] = memref.get_global @__cheddar_primes : memref<4xi32>
+  // CHECK:     %[[CPA_Q:.*]] = memref.load %[[CPA_PRIMES]][%[[CPA_PIDX:.*]]] : memref<4xi32>
+  // CHECK:     %[[CPA_QINVS:.*]] = memref.get_global @__cheddar_q_inv : memref<4xi32>
+  // CHECK:     %[[CPA_QINV:.*]] = memref.load %[[CPA_QINVS]][%[[CPA_PIDX]]] : memref<4xi32>
+  // CHECK:     arith.select %{{.*}}, %[[CPA_CAUX0]], %[[CPA_COFF0]] : i32
+  // CHECK:     arith.select %{{.*}}, %[[CPA_MAUX0]], %[[CPA_MOFF0]] : i32
+  // CHECK:     %[[CPA_VP0:.*]] = memref.load %[[CPA_P0]]
+  // CHECK:     %[[CPA_VC0:.*]] = memref.load %[[CPA_C0]]
+  // CHECK:     arith.mulsi_extended %[[CPA_VC0]], %[[CPA_VP0]] : i32
+  // CHECK:     arith.select %{{.*}}, %[[CPA_CAUX1]], %[[CPA_COFF1]] : i32
+  // CHECK:     arith.select %{{.*}}, %[[CPA_MAUX1]], %[[CPA_MOFF1]] : i32
+  // CHECK:     %[[CPA_VP1:.*]] = memref.load %[[CPA_P1]][%{{.*}}] : memref<?xi32>
+  // CHECK:     %[[CPA_VC1:.*]] = memref.load %[[CPA_C1]]
+  // CHECK:     arith.mulsi_extended %[[CPA_VC1]], %[[CPA_VP1]] : i32
+  // CHECK:     arith.addi %{{.*}}, %{{.*}} : i32
+  // CHECK:     arith.cmpi uge, %{{.*}}, %[[CPA_Q]] : i32
+  // CHECK:     memref.store %{{.*}}, %[[CPA_OUT]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_cp_accum_add_w32_deg65536_k1_r1
+  // CHECK-SAME: (%[[CPAA_OUT:[^:]*]]: memref<?x65536xi32>, %[[CPAA_ACC:[^:]*]]: memref<?x65536xi32>, %[[CPAA_C0:[^:]*]]: memref<?x65536xi32>, %[[CPAA_P0:[^:]*]]: memref<?xi32>, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32) kernel {
+  // CHECK:     %[[CPAA_VA:.*]] = memref.load %[[CPAA_ACC]]
+  // CHECK:     %[[CPAA_VP0:.*]] = memref.load %[[CPAA_P0]][%{{.*}}] : memref<?xi32>
+  // CHECK:     %[[CPAA_VC0:.*]] = memref.load %[[CPAA_C0]]
+  // CHECK:     arith.mulsi_extended %[[CPAA_VC0]], %[[CPAA_VP0]] : i32
+  // CHECK:     arith.addi %[[CPAA_VA]], %{{.*}} : i32
+  // CHECK:     memref.store %{{.*}}, %[[CPAA_OUT]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_cp_accum_2_w32_deg65536_k2_r2_r1
+  // CHECK-SAME: (%[[CPA2_OBX:[^:]*]]: memref<?x65536xi32>, %[[CPA2_OAX:[^:]*]]: memref<?x65536xi32>, %[[CPA2_CB0:[^:]*]]: memref<?x65536xi32>, %[[CPA2_CA0:[^:]*]]: memref<?x65536xi32>, %[[CPA2_P0:[^:]*]]: memref<?x65536xi32>, %[[CPA2_CB1:[^:]*]]: memref<?x65536xi32>, %[[CPA2_CA1:[^:]*]]: memref<?x65536xi32>, %[[CPA2_P1:[^:]*]]: memref<?xi32>, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32) kernel {
+  // CHECK:     memref.load %[[CPA2_P0]]
+  // CHECK:     memref.load %[[CPA2_CB0]]
+  // CHECK:     arith.mulsi_extended %{{.*}}, %{{.*}} : i32
+  // CHECK:     memref.load %[[CPA2_CA0]]
+  // CHECK:     arith.mulsi_extended %{{.*}}, %{{.*}} : i32
+  // CHECK:     memref.store %{{.*}}, %[[CPA2_OBX]]
+  // CHECK:     memref.store %{{.*}}, %[[CPA2_OAX]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_cp_accum_add_2_w32_deg65536_k1_r1
+  // CHECK-SAME: (%[[CPAA2_OBX:[^:]*]]: memref<?x65536xi32>, %[[CPAA2_OAX:[^:]*]]: memref<?x65536xi32>, %[[CPAA2_ABX:[^:]*]]: memref<?x65536xi32>, %[[CPAA2_AAX:[^:]*]]: memref<?x65536xi32>, %[[CPAA2_CB0:[^:]*]]: memref<?x65536xi32>, %[[CPAA2_CA0:[^:]*]]: memref<?x65536xi32>, %[[CPAA2_P0:[^:]*]]: memref<?xi32>, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32, %{{.*}}: i32) kernel {
+  // CHECK:     memref.load %[[CPAA2_ABX]]
+  // CHECK:     memref.load %[[CPAA2_AAX]]
+  // CHECK:     memref.store %{{.*}}, %[[CPAA2_OBX]]
+  // CHECK:     memref.store %{{.*}}, %[[CPAA2_OAX]]
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_cp_accum_full_ct_and_offsets
+  // CHECK: %[[CPA0_OST:.*]] = arith.constant 0 : i32
+  // CHECK: %[[CPA0_POFF:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPA0_NUMQ:.*]] = arith.constant 2 : i32
+  // CHECK: %[[CPA0_AUX:.*]] = arith.constant 3 : i32
+  // CHECK: %[[CPA0_COFF0:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPA0_CAUX0:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPA0_MOFF0:.*]] = arith.constant 0 : i32
+  // CHECK: %[[CPA0_MAUX0:.*]] = arith.constant 0 : i32
+  // CHECK: %[[CPA0_COFF1:.*]] = arith.constant 0 : i32
+  // CHECK: %[[CPA0_CAUX1:.*]] = arith.constant 0 : i32
+  // CHECK: %[[CPA0_MOFF1:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPA0_MAUX1:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPA0_GRID:.*]] = arith.constant 768 : index
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_cp_accum_w32_deg65536_k2_r2_r1 blocks in (%[[CPA0_GRID]], %{{.*}}, %{{.*}}) threads in (%{{.*}}, %{{.*}}, %{{.*}}) args({{.*}}%[[CPA0_OST]] : i32, %[[CPA0_POFF]] : i32, %[[CPA0_NUMQ]] : i32, %[[CPA0_AUX]] : i32, %[[CPA0_COFF0]] : i32, %[[CPA0_CAUX0]] : i32, %[[CPA0_MOFF0]] : i32, %[[CPA0_MAUX0]] : i32, %[[CPA0_COFF1]] : i32, %[[CPA0_CAUX1]] : i32, %[[CPA0_MOFF1]] : i32, %[[CPA0_MAUX1]] : i32)
+  func.func @test_cp_accum_full_ct_and_offsets(
+      %out: memref<3x65536xi32>, %c0_full: memref<4x65536xi32>,
+      %p0: memref<3x65536xi32>, %c1: memref<3x65536xi32>, %p1_full: memref<4xi32>) {
+    cheddar_gpu.cp_accum %out, ct_srcs(%c0_full, %c1), common_srcs(%p0, %p1_full) <{
+      prime_offset = 1 : i64,
+      num_aux = 1 : i64
+    }> : (memref<3x65536xi32>, memref<4x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<4xi32>) -> ()
+    return
+  }
+
+  // Full-sized ct and common buffers (dim0 == outTotalLimbs == 4 > outCount == 3)
+  // must still receive prime_offset / aux-gap offsets when out_limb_range slices out.
+  // CHECK: func.func @test_cp_accum_limb_range_with_full_srcs
+  // CHECK: %[[CPALR_OST:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPALR_POFF:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPALR_NUMQ:.*]] = arith.constant 2 : i32
+  // CHECK: %[[CPALR_AUX:.*]] = arith.constant 3 : i32
+  // CHECK: %[[CPALR_COFF0:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPALR_CAUX0:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPALR_MOFF0:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPALR_MAUX0:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPALR_COFF1:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPALR_CAUX1:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPALR_MOFF1:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPALR_MAUX1:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPALR_GRID:.*]] = arith.constant 768 : index
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_cp_accum_w32_deg65536_k2_r2_r1 blocks in (%[[CPALR_GRID]], %{{.*}}, %{{.*}}) threads in (%{{.*}}, %{{.*}}, %{{.*}}) args({{.*}}%[[CPALR_OST]] : i32, %[[CPALR_POFF]] : i32, %[[CPALR_NUMQ]] : i32, %[[CPALR_AUX]] : i32, %[[CPALR_COFF0]] : i32, %[[CPALR_CAUX0]] : i32, %[[CPALR_MOFF0]] : i32, %[[CPALR_MAUX0]] : i32, %[[CPALR_COFF1]] : i32, %[[CPALR_CAUX1]] : i32, %[[CPALR_MOFF1]] : i32, %[[CPALR_MAUX1]] : i32)
+  func.func @test_cp_accum_limb_range_with_full_srcs(
+      %out: memref<4x65536xi32>, %c0: memref<4x65536xi32>,
+      %p0: memref<4x65536xi32>, %c1: memref<4x65536xi32>, %p1: memref<4xi32>) {
+    cheddar_gpu.cp_accum %out, ct_srcs(%c0, %c1), common_srcs(%p0, %p1) <{
+      out_limb_range = array<i64: 1, 3>,
+      prime_offset = 1 : i64,
+      num_aux = 1 : i64
+    }> : (memref<4x65536xi32>, memref<4x65536xi32>, memref<4x65536xi32>, memref<4x65536xi32>, memref<4xi32>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_cp_accum_add_with_limb_range
+  // CHECK: %[[CPAA0_OST:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPAA0_POFF:.*]] = arith.constant 1 : i32
+  // CHECK: %[[CPAA0_NUMQ:.*]] = arith.constant 2 : i32
+  // CHECK: %[[CPAA0_AUX:.*]] = arith.constant 3 : i32
+  // CHECK: %[[CPAA0_Z0:.*]] = arith.constant 0 : i32
+  // CHECK: %[[CPAA0_Z1:.*]] = arith.constant 0 : i32
+  // CHECK: %[[CPAA0_Z2:.*]] = arith.constant 0 : i32
+  // CHECK: %[[CPAA0_Z3:.*]] = arith.constant 0 : i32
+  // CHECK: %[[CPAA0_GRID:.*]] = arith.constant 512 : index
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_cp_accum_add_w32_deg65536_k1_r1 blocks in (%[[CPAA0_GRID]], %{{.*}}, %{{.*}}) threads in (%{{.*}}, %{{.*}}, %{{.*}}) args({{.*}}%[[CPAA0_OST]] : i32, %[[CPAA0_POFF]] : i32, %[[CPAA0_NUMQ]] : i32, %[[CPAA0_AUX]] : i32, %[[CPAA0_Z0]] : i32, %[[CPAA0_Z1]] : i32, %[[CPAA0_Z2]] : i32, %[[CPAA0_Z3]] : i32)
+  func.func @test_cp_accum_add_with_limb_range(
+      %out: memref<4x65536xi32>, %acc: memref<4x65536xi32>,
+      %c0: memref<2x65536xi32>, %p0: memref<2xi32>) {
+    cheddar_gpu.cp_accum_add %out, acc(%acc), ct_srcs(%c0), common_srcs(%p0) <{
+      out_limb_range = array<i64: 1, 2>
+    }> : (memref<4x65536xi32>, memref<4x65536xi32>, memref<2x65536xi32>, memref<2xi32>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_cp_accum_2_basic
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_cp_accum_2_w32_deg65536_k2_r2_r1
+  func.func @test_cp_accum_2_basic(
+      %out_bx: memref<3x65536xi32>, %out_ax: memref<3x65536xi32>,
+      %cb0: memref<3x65536xi32>, %ca0: memref<3x65536xi32>,
+      %p0: memref<3x65536xi32>, %cb1: memref<3x65536xi32>,
+      %ca1: memref<3x65536xi32>, %p1: memref<3xi32>) {
+    cheddar_gpu.cp_accum_2 %out_bx, %out_ax, ct_bx_srcs(%cb0, %cb1),
+        ct_ax_srcs(%ca0, %ca1), common_srcs(%p0, %p1)
+        : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_cp_accum_add_2_basic
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_cp_accum_add_2_w32_deg65536_k1_r1
+  func.func @test_cp_accum_add_2_basic(
+      %out_bx: memref<3x65536xi32>, %out_ax: memref<3x65536xi32>,
+      %acc_bx: memref<3x65536xi32>, %acc_ax: memref<3x65536xi32>,
+      %cb0: memref<3x65536xi32>, %ca0: memref<3x65536xi32>,
+      %p0: memref<3xi32>) {
+    cheddar_gpu.cp_accum_add_2 %out_bx, %out_ax, acc(%acc_bx, %acc_ax),
+        ct_bx_srcs(%cb0), ct_ax_srcs(%ca0), common_srcs(%p0)
+        : (memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3x65536xi32>, memref<3xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpa_64 = #cheddar_gpu.params<word = 64, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa_64} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-DAG: memref.global "private" constant @__cheddar_primes : memref<4xi64> = dense<[17, 97, 193, 257]>
+  // CHECK-DAG: memref.global "private" constant @__cheddar_q_inv : memref<4xi64> = dense<
+  // CHECK:   gpu.func @cheddar_gpu_cp_accum_w64_deg65536_k1_r2
+  // CHECK:     arith.mulsi_extended %{{.*}}, %{{.*}} : i64
+  // CHECK:     arith.muli %{{.*}}, %{{.*}} : i64
+  // CHECK:     arith.mulsi_extended %{{.*}}, %{{.*}} : i64
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK:   gpu.func @cheddar_gpu_cp_accum_add_2_w64_deg65536_k1_r1
+  // CHECK:     arith.mulsi_extended %{{.*}}, %{{.*}} : i64
+  // CHECK:     arith.addi %{{.*}}, %{{.*}} : i64
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_cp_accum_64bit
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_cp_accum_w64_deg65536_k1_r2
+  func.func @test_cp_accum_64bit(
+      %out: memref<3x65536xi64>, %c0: memref<3x65536xi64>,
+      %p0: memref<3x65536xi64>) {
+    cheddar_gpu.cp_accum %out, ct_srcs(%c0), common_srcs(%p0)
+        : (memref<3x65536xi64>, memref<3x65536xi64>, memref<3x65536xi64>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_cp_accum_add_2_64bit
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_cp_accum_add_2_w64_deg65536_k1_r1
+  func.func @test_cp_accum_add_2_64bit(
+      %out_bx: memref<3x65536xi64>, %out_ax: memref<3x65536xi64>,
+      %acc_bx: memref<3x65536xi64>, %acc_ax: memref<3x65536xi64>,
+      %cb0: memref<3x65536xi64>, %ca0: memref<3x65536xi64>,
+      %p0: memref<3xi64>) {
+    cheddar_gpu.cp_accum_add_2 %out_bx, %out_ax, acc(%acc_bx, %acc_ax),
+        ct_bx_srcs(%cb0), ct_ax_srcs(%ca0), common_srcs(%p0)
+        : (memref<3x65536xi64>, memref<3x65536xi64>, memref<3x65536xi64>, memref<3x65536xi64>, memref<3x65536xi64>, memref<3x65536xi64>, memref<3xi64>) -> ()
+    return
+  }
+}

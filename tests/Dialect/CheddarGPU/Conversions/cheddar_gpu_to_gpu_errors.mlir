@@ -950,3 +950,214 @@ module attributes {cheddar_gpu.params = #params_pa_src_shift} {
     return
   }
 }
+
+// -----
+
+module {
+  func.func @test_cp_accum_missing_params(
+      %out: memref<1x256xi32>, %c0: memref<1x256xi32>, %p0: memref<1xi32>) {
+    // expected-error @below {{missing cheddar_gpu.params on module}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum'}}
+    cheddar_gpu.cp_accum %out, ct_srcs(%c0), common_srcs(%p0)
+        : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpa_layout = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa_layout} {
+  func.func @test_cp_accum_1d_common_non_identity_layout(
+      %out: memref<1x256xi32>, %c0: memref<1x256xi32>,
+      %p0: memref<1xi32, strided<[?], offset: ?>>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum'}}
+    cheddar_gpu.cp_accum %out, ct_srcs(%c0), common_srcs(%p0)
+        : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32, strided<[?], offset: ?>>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpa_word = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa_word} {
+  func.func @test_cp_accum_1d_common_word_mismatch(
+      %out: memref<1x256xi32>, %c0: memref<1x256xi32>, %p0: memref<1xi64>) {
+    // expected-error @below {{operand bitwidth (64) does not match module params word (32)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum'}}
+    cheddar_gpu.cp_accum %out, ct_srcs(%c0), common_srcs(%p0)
+        : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi64>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpa_deg = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa_deg} {
+  func.func @test_cp_accum_degree_mismatch(
+      %out: memref<1x128xi32>, %c0: memref<1x128xi32>, %p0: memref<1xi32>) {
+    // expected-error @below {{operand degree (128) does not match module params degree (256)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum'}}
+    cheddar_gpu.cp_accum %out, ct_srcs(%c0), common_srcs(%p0)
+        : (memref<1x128xi32>, memref<1x128xi32>, memref<1xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpa_aux = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa_aux} {
+  func.func @test_cp_accum_num_aux_exceeds_alpha(
+      %out: memref<2x256xi32>, %c0: memref<2x256xi32>, %p0: memref<2xi32>) {
+    // expected-error @below {{num_aux (2) exceeds module params aux limb count (1)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum'}}
+    cheddar_gpu.cp_accum %out, ct_srcs(%c0), common_srcs(%p0) <{
+      num_aux = 2 : i64
+    }> : (memref<2x256xi32>, memref<2x256xi32>, memref<2xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpa_poff = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa_poff} {
+  func.func @test_cp_accum_add_prime_offset_out_of_range(
+      %out: memref<1x256xi32>, %acc: memref<1x256xi32>,
+      %c0: memref<1x256xi32>, %p0: memref<1xi32>) {
+    // expected-error @below {{prime_offset (2) + main limb count (1) out of range [0, 2]}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum_add'}}
+    cheddar_gpu.cp_accum_add %out, acc(%acc), ct_srcs(%c0), common_srcs(%p0) <{
+      prime_offset = 2 : i64
+    }> : (memref<1x256xi32>, memref<1x256xi32>, memref<1x256xi32>, memref<1xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpa2_ct = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa2_ct} {
+  func.func @test_cp_accum_2_ct_limb_count_mismatch(
+      %out_bx: memref<2x256xi32>, %out_ax: memref<2x256xi32>,
+      %cb0: memref<3x256xi32>, %ca0: memref<2x256xi32>, %p0: memref<2xi32>) {
+    // expected-error @below {{ct source polynomial limb counts mismatch at index 0 (3 vs 2)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum_2'}}
+    cheddar_gpu.cp_accum_2 %out_bx, %out_ax, ct_bx_srcs(%cb0),
+        ct_ax_srcs(%ca0), common_srcs(%p0)
+        : (memref<2x256xi32>, memref<2x256xi32>, memref<3x256xi32>, memref<2x256xi32>, memref<2xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpaa2_mem = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpaa2_mem} {
+  func.func @test_cp_accum_add_2_non_default_memory_space(
+      %out_bx: memref<1x256xi32, 1>, %out_ax: memref<1x256xi32, 1>,
+      %acc_bx: memref<1x256xi32, 1>, %acc_ax: memref<1x256xi32, 1>,
+      %cb0: memref<1x256xi32, 1>, %ca0: memref<1x256xi32, 1>,
+      %p0: memref<1xi32>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum_add_2'}}
+    cheddar_gpu.cp_accum_add_2 %out_bx, %out_ax, acc(%acc_bx, %acc_ax),
+        ct_bx_srcs(%cb0), ct_ax_srcs(%ca0), common_srcs(%p0)
+        : (memref<1x256xi32, 1>, memref<1x256xi32, 1>, memref<1x256xi32, 1>, memref<1x256xi32, 1>, memref<1x256xi32, 1>, memref<1x256xi32, 1>, memref<1xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpa2_dup = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa2_dup} {
+  func.func @test_cp_accum_2_duplicate_outputs(
+      %out: memref<1x256xi32>, %cb0: memref<1x256xi32>,
+      %ca0: memref<1x256xi32>, %p0: memref<1xi32>) {
+    // expected-error @below {{output buffers must be distinct}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum_2'}}
+    cheddar_gpu.cp_accum_2 %out, %out, ct_bx_srcs(%cb0), ct_ax_srcs(%ca0),
+        common_srcs(%p0)
+        : (memref<1x256xi32>, memref<1x256xi32>, memref<1x256xi32>, memref<1x256xi32>, memref<1xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpa_ct_oor = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa_ct_oor} {
+  func.func @test_cp_accum_full_ct_prime_offset_exceeds_ct_main(
+      %out: memref<2x256xi32>, %c0: memref<3x256xi32>, %p0: memref<2xi32>) {
+    // expected-error @below {{prime_offset (2) + main limb count (1) exceeds ct source main limb count (2)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum'}}
+    cheddar_gpu.cp_accum %out, ct_srcs(%c0), common_srcs(%p0) <{
+      prime_offset = 2 : i64,
+      num_aux = 1 : i64
+    }> : (memref<2x256xi32>, memref<3x256xi32>, memref<2xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpa_common_oor = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa_common_oor} {
+  func.func @test_cp_accum_full_common_prime_offset_exceeds_common_main(
+      %out: memref<2x256xi32>, %c0: memref<2x256xi32>, %p0: memref<3xi32>) {
+    // expected-error @below {{prime_offset (2) + main limb count (1) exceeds common source main limb count (2)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum'}}
+    cheddar_gpu.cp_accum %out, ct_srcs(%c0), common_srcs(%p0) <{
+      prime_offset = 2 : i64,
+      num_aux = 1 : i64
+    }> : (memref<2x256xi32>, memref<2x256xi32>, memref<3xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpa_shift_alias = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa_shift_alias} {
+  func.func @test_cp_accum_overlapping_shifted_in_place_ct(
+      %buf: memref<4x256xi32>, %p0: memref<2xi32>) {
+    // expected-error @below {{overlapping shifted in-place accumulation is not supported}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum'}}
+    cheddar_gpu.cp_accum %buf, ct_srcs(%buf), common_srcs(%p0) <{
+      out_limb_range = array<i64: 1, 2>,
+      prime_offset = 0 : i64
+    }> : (memref<4x256xi32>, memref<4x256xi32>, memref<2xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_cpa_even = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [96], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_cpa_even} {
+  func.func @test_cp_accum_even_modulus(
+      %out: memref<1x256xi32>, %c0: memref<1x256xi32>, %p0: memref<1xi32>) {
+    // expected-error @below {{modulus (96) at limb 1 must be odd for Montgomery multiplication}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.cp_accum'}}
+    cheddar_gpu.cp_accum %out, ct_srcs(%c0), common_srcs(%p0)
+        : (memref<1x256xi32>, memref<1x256xi32>, memref<1xi32>) -> ()
+    return
+  }
+}

@@ -101,6 +101,8 @@ struct LimbCoordAndPrime {
   // Modulus q loaded from @__cheddar_primes for this thread's limb.
   Value q;
   Value qInv;
+  Value localLimb;
+  Value isAux;
 };
 
 static FailureOr<int64_t> validateLaunchGeometry(Operation* op,
@@ -298,7 +300,8 @@ static LimbCoordAndPrime emitThreadLimbAndPrime(
         getDeviceQInvGlobal(ib, word, static_cast<int64_t>(totalLimbs));
     qInv = memref::LoadOp::create(ib, qInvMemref, ValueRange{primeIndex});
   }
-  return {coord.localLimbIndex, coord.coeff, coord.coeffIndex, q, qInv};
+  return {coord.localLimbIndex, coord.coeff, coord.coeffIndex, q, qInv,
+          coord.localLimb,      isAux};
 }
 
 // Montgomery multiplication computes q^(-1) mod 2^word for every modulus in
@@ -1446,6 +1449,415 @@ struct ConvertTensorSquareOp : public OpRewritePattern<TensorSquareOp> {
   }
 };
 
+struct SrcLimbOffsets {
+  // Limb offset added to `localLimb` for Q limbs (`localLimb < numQ`).
+  int64_t qOffset;
+  // Limb offset added to `localLimb` for aux limbs (`localLimb >= numQ`).
+  int64_t auxOffset;
+};
+
+// Computes per-source `(qOffset, auxOffset)` mapping `localLimb` in
+// `[0, outCount)` into a source buffer of `srcLimbs` limbs. Buffers matching
+// the active `outCount` are indexed directly at `localLimb`; larger
+// (full-level) buffers skip `primeOffset` leading Q limbs and jump
+// `srcNumQ - numQ` dropped main limbs to reach the trailing `numAux` auxiliary
+// limbs.
+static FailureOr<SrcLimbOffsets> computeSrcLimbOffsets(
+    Operation* op, int64_t srcLimbs, int64_t outCount, int64_t numQ,
+    int64_t numAux, int64_t primeOffset, StringRef srcKind) {
+  constexpr int64_t kMaxI32 = std::numeric_limits<int32_t>::max();
+  if (srcLimbs > kMaxI32) {
+    return op->emitOpError(
+        "elements or total threads exceed 32-bit signed integer range");
+  }
+  if (srcLimbs <= outCount) {
+    return SrcLimbOffsets{0, 0};
+  }
+  int64_t srcNumQ = srcLimbs - numAux;
+  if (primeOffset > srcNumQ - numQ) {
+    return op->emitOpError(llvm::formatv(
+        "prime_offset ({0}) + main limb count ({1}) exceeds {2} source main "
+        "limb count ({3})",
+        primeOffset, numQ, srcKind, srcNumQ));
+  }
+  return SrcLimbOffsets{primeOffset, srcNumQ - numQ};
+}
+
+// Emits `index_cast(localLimb + (isAux ? auxOffsetArg : qOffsetArg))`.
+static Value emitSrcLimbIndex(ImplicitLocOpBuilder& ib,
+                              const LimbCoordAndPrime& coord, Value qOffsetArg,
+                              Value auxOffsetArg) {
+  Value offset =
+      arith::SelectOp::create(ib, coord.isAux, auxOffsetArg, qOffsetArg);
+  Value limb = arith::AddIOp::create(ib, coord.localLimb, offset);
+  return arith::IndexCastOp::create(ib, ib.getIndexType(), limb);
+}
+
+// Generic Montgomery multiply-accumulate lowering helper for cp_accum,
+// cp_accum_add, cp_accum_2, and cp_accum_add_2.
+static LogicalResult rewriteCPAccumOp(
+    Operation* op, PatternRewriter& rewriter, StringRef opName,
+    ArrayRef<Value> outBuffers, ArrayRef<Value> accBuffers,
+    ArrayRef<ValueRange> ctSrcPolys, ValueRange commonSrcs,
+    std::optional<ArrayRef<int64_t>> outLimbRange,
+    std::optional<int64_t> primeOffsetAttr, std::optional<int64_t> numAuxAttr) {
+  size_t numPolys = outBuffers.size();
+  size_t numSrcs = commonSrcs.size();
+  assert(numPolys > 0 && ctSrcPolys.size() == numPolys);
+  assert(accBuffers.empty() || accBuffers.size() == numPolys);
+  assert(numSrcs > 0);
+  assert(llvm::all_of(ctSrcPolys,
+                      [&](ValueRange s) { return s.size() == numSrcs; }));
+  bool hasAcc = !accBuffers.empty();
+
+  FailureOr<ValidatedPolyBuffer> validated =
+      validatePolyBufferWithParams(op, outBuffers.front().getType());
+  if (failed(validated)) return failure();
+  if (failed(validateDistinctOutputBuffers(op, outBuffers))) return failure();
+
+  const ModuleParams& modParams = validated->modParams;
+  MemRefType outType = validated->memrefType;
+  int64_t outTotalLimbs = outType.getDimSize(0);
+  int64_t degree = modParams.degree;
+  uint32_t word = modParams.word;
+  size_t totalLimbs = modParams.params.getNumLimbs();
+
+  SmallVector<bool> commonIs1D;
+  commonIs1D.reserve(numSrcs);
+  for (size_t k = 0; k < numSrcs; ++k) {
+    auto ct0Type = dyn_cast<MemRefType>(ctSrcPolys[0][k].getType());
+    if (!ct0Type || failed(validateKernelBufferType(op, ct0Type))) {
+      return failure();
+    }
+    for (size_t p = 1; p < numPolys; ++p) {
+      auto ctpType = dyn_cast<MemRefType>(ctSrcPolys[p][k].getType());
+      if (!ctpType || failed(validateKernelBufferType(op, ctpType))) {
+        return failure();
+      }
+      if (ctpType.getDimSize(0) != ct0Type.getDimSize(0)) {
+        return op->emitOpError(llvm::formatv(
+            "ct source polynomial limb counts mismatch at index {0} ({1} vs "
+            "{2})",
+            k, ct0Type.getDimSize(0), ctpType.getDimSize(0)));
+      }
+    }
+    auto commonType = dyn_cast<MemRefType>(commonSrcs[k].getType());
+    if (!commonType || failed(validateKernelBufferType(op, commonType))) {
+      return failure();
+    }
+    if (commonType.getElementTypeBitWidth() != word) {
+      return op->emitOpError(llvm::formatv(
+          "operand bitwidth ({0}) does not match module params word ({1})",
+          commonType.getElementTypeBitWidth(), word));
+    }
+    commonIs1D.push_back(commonType.getRank() == 1);
+  }
+
+  int64_t outStart = 0;
+  int64_t outCount = outTotalLimbs;
+  if (outLimbRange) {
+    outStart = (*outLimbRange)[0];
+    outCount = (*outLimbRange)[1];
+  }
+
+  int64_t numAux = numAuxAttr.value_or(0);
+  int64_t alpha = static_cast<int64_t>(modParams.params.getAux().size());
+  int64_t auxStart = static_cast<int64_t>(totalLimbs) - alpha;
+  if (numAux > alpha) {
+    return op->emitOpError(llvm::formatv(
+        "num_aux ({0}) exceeds module params aux limb count ({1})", numAux,
+        alpha));
+  }
+  if (numAux > outCount) {
+    return op->emitOpError(llvm::formatv(
+        "num_aux ({0}) exceeds active limb count ({1})", numAux, outCount));
+  }
+  int64_t numQ = outCount - numAux;
+  if (numQ > auxStart) {
+    return op->emitOpError(llvm::formatv(
+        "main limb count ({0}) exceeds module params ter + main limb count "
+        "({1})",
+        numQ, auxStart));
+  }
+  int64_t primeOffset = primeOffsetAttr.value_or(outStart);
+  if (primeOffset < 0 || primeOffset > auxStart - numQ) {
+    return op->emitOpError(llvm::formatv(
+        "prime_offset ({0}) + main limb count ({1}) out of range [0, {2}]",
+        primeOffset, numQ, auxStart));
+  }
+
+  FailureOr<int64_t> totalThreads =
+      validateLaunchGeometry(op, outCount, degree);
+  if (failed(totalThreads)) return failure();
+
+  SmallVector<SrcLimbOffsets> ctOffsets;
+  SmallVector<SrcLimbOffsets> commonOffsets;
+  ctOffsets.reserve(numSrcs);
+  commonOffsets.reserve(numSrcs);
+  auto checkShiftedInPlaceAlias = [&](Value srcBuf,
+                                      SrcLimbOffsets offs) -> LogicalResult {
+    StringRef kErr =
+        "overlapping shifted in-place accumulation is not supported";
+    if (offs.qOffset != outStart && failed(validateNoOverlappingBufferAlias(
+                                        op, outBuffers, outStart, outCount,
+                                        srcBuf, offs.qOffset, numQ, kErr))) {
+      return failure();
+    }
+    if (offs.auxOffset != outStart &&
+        failed(validateNoOverlappingBufferAlias(
+            op, outBuffers, outStart, outCount, srcBuf, numQ + offs.auxOffset,
+            numAux, kErr))) {
+      return failure();
+    }
+    return success();
+  };
+  for (size_t k = 0; k < numSrcs; ++k) {
+    int64_t ctLimbs =
+        cast<MemRefType>(ctSrcPolys[0][k].getType()).getDimSize(0);
+    FailureOr<SrcLimbOffsets> ctOffs = computeSrcLimbOffsets(
+        op, ctLimbs, outCount, numQ, numAux, primeOffset, "ct");
+    if (failed(ctOffs)) return failure();
+    ctOffsets.push_back(*ctOffs);
+
+    int64_t commonLimbs =
+        cast<MemRefType>(commonSrcs[k].getType()).getDimSize(0);
+    FailureOr<SrcLimbOffsets> commonOffs = computeSrcLimbOffsets(
+        op, commonLimbs, outCount, numQ, numAux, primeOffset, "common");
+    if (failed(commonOffs)) return failure();
+    commonOffsets.push_back(*commonOffs);
+
+    for (size_t p = 0; p < numPolys; ++p) {
+      if (failed(checkShiftedInPlaceAlias(ctSrcPolys[p][k], *ctOffs))) {
+        return failure();
+      }
+    }
+    if (!commonIs1D[k] &&
+        failed(checkShiftedInPlaceAlias(commonSrcs[k], *commonOffs))) {
+      return failure();
+    }
+  }
+
+  if (failed(validateOddModuli(op, modParams.params))) return failure();
+
+  ImplicitLocOpBuilder b(op->getLoc(), rewriter);
+  auto module = op->getParentOfType<ModuleOp>();
+  gpu::GPUModuleOp gpuMod = getOrCreateGpuModule(module);
+  getOrCreateDevicePrimesGlobal(gpuMod, modParams.params, word);
+  getOrCreateDeviceQInvGlobal(gpuMod, modParams.params, word);
+
+  std::string kernelName = llvm::formatv("cheddar_gpu_{0}_w{1}_deg{2}_k{3}",
+                                         opName, word, degree, numSrcs);
+  for (bool is1D : commonIs1D) {
+    kernelName += is1D ? "_r1" : "_r2";
+  }
+
+  Type elemType = outType.getElementType();
+  auto dynMemrefType =
+      MemRefType::get({ShapedType::kDynamic, degree}, elemType);
+  auto dynCstMemrefType = MemRefType::get({ShapedType::kDynamic}, elemType);
+  Type i32Type = b.getI32Type();
+
+  SmallVector<Type> argTypes;
+  argTypes.append(numPolys, dynMemrefType);
+  if (hasAcc) {
+    argTypes.append(numPolys, dynMemrefType);
+  }
+  for (size_t k = 0; k < numSrcs; ++k) {
+    argTypes.append(numPolys, dynMemrefType);
+    argTypes.push_back(commonIs1D[k] ? dynCstMemrefType : dynMemrefType);
+  }
+  argTypes.append(4, i32Type);
+  argTypes.append(4 * numSrcs, i32Type);
+  auto kernelType = FunctionType::get(b.getContext(), argTypes, {});
+
+  gpu::GPUFuncOp kernelFunc = getOrCreateKernel(
+      gpuMod, kernelName, kernelType,
+      [&](OpBuilder& kb, Location loc, Block* entryBlock) {
+        ImplicitLocOpBuilder ib(loc, kb);
+        size_t argIdx = 0;
+        SmallVector<Value> outArgs;
+        outArgs.reserve(numPolys);
+        for (size_t p = 0; p < numPolys; ++p) {
+          outArgs.push_back(entryBlock->getArgument(argIdx++));
+        }
+        SmallVector<Value> accArgs;
+        if (hasAcc) {
+          accArgs.reserve(numPolys);
+          for (size_t p = 0; p < numPolys; ++p) {
+            accArgs.push_back(entryBlock->getArgument(argIdx++));
+          }
+        }
+        SmallVector<Value> ctArgs;
+        ctArgs.reserve(numSrcs * numPolys);
+        SmallVector<Value> commonArgs;
+        commonArgs.reserve(numSrcs);
+        for (size_t k = 0; k < numSrcs; ++k) {
+          for (size_t p = 0; p < numPolys; ++p) {
+            ctArgs.push_back(entryBlock->getArgument(argIdx++));
+          }
+          commonArgs.push_back(entryBlock->getArgument(argIdx++));
+        }
+        Value outStartArg = entryBlock->getArgument(argIdx++);
+        Value primeOffsetArg = entryBlock->getArgument(argIdx++);
+        Value numQArg = entryBlock->getArgument(argIdx++);
+        Value auxStartArg = entryBlock->getArgument(argIdx++);
+        SmallVector<Value> ctOffsetArgs;
+        SmallVector<Value> ctAuxOffsetArgs;
+        SmallVector<Value> commonOffsetArgs;
+        SmallVector<Value> commonAuxOffsetArgs;
+        ctOffsetArgs.reserve(numSrcs);
+        ctAuxOffsetArgs.reserve(numSrcs);
+        commonOffsetArgs.reserve(numSrcs);
+        commonAuxOffsetArgs.reserve(numSrcs);
+        for (size_t k = 0; k < numSrcs; ++k) {
+          ctOffsetArgs.push_back(entryBlock->getArgument(argIdx++));
+          ctAuxOffsetArgs.push_back(entryBlock->getArgument(argIdx++));
+          commonOffsetArgs.push_back(entryBlock->getArgument(argIdx++));
+          commonAuxOffsetArgs.push_back(entryBlock->getArgument(argIdx++));
+        }
+
+        LimbCoordAndPrime coord = emitThreadLimbAndPrime(
+            ib, degree, word, totalLimbs, primeOffsetArg, numQArg, auxStartArg,
+            /*needsQInv=*/true);
+
+        Type indexType = ib.getIndexType();
+        Value outStartIdx =
+            arith::IndexCastOp::create(ib, indexType, outStartArg);
+        Value outLimb =
+            arith::AddIOp::create(ib, coord.localLimbIndex, outStartIdx);
+
+        SmallVector<Value> accVals(numPolys);
+        if (hasAcc) {
+          for (size_t p = 0; p < numPolys; ++p) {
+            accVals[p] = memref::LoadOp::create(
+                ib, accArgs[p], ValueRange{outLimb, coord.coeffIndex});
+          }
+        }
+
+        for (size_t k = 0; k < numSrcs; ++k) {
+          Value ctLimb =
+              emitSrcLimbIndex(ib, coord, ctOffsetArgs[k], ctAuxOffsetArgs[k]);
+          Value commonLimb = emitSrcLimbIndex(ib, coord, commonOffsetArgs[k],
+                                              commonAuxOffsetArgs[k]);
+          Value commonVal;
+          if (commonIs1D[k]) {
+            commonVal = memref::LoadOp::create(ib, commonArgs[k],
+                                               ValueRange{commonLimb});
+          } else {
+            commonVal = memref::LoadOp::create(
+                ib, commonArgs[k], ValueRange{commonLimb, coord.coeffIndex});
+          }
+
+          for (size_t p = 0; p < numPolys; ++p) {
+            Value ctVal =
+                memref::LoadOp::create(ib, ctArgs[k * numPolys + p],
+                                       ValueRange{ctLimb, coord.coeffIndex});
+            Value prod =
+                buildMontMulRuntime(ib, ctVal, commonVal, coord.q, coord.qInv);
+            accVals[p] =
+                accVals[p] ? emitModAdd(ib, accVals[p], prod, coord.q) : prod;
+          }
+        }
+
+        for (size_t p = 0; p < numPolys; ++p) {
+          memref::StoreOp::create(ib, accVals[p], outArgs[p],
+                                  ValueRange{outLimb, coord.coeffIndex});
+        }
+        gpu::ReturnOp::create(ib);
+      });
+
+  SmallVector<Value> launchArgs;
+  launchArgs.reserve(argTypes.size());
+  for (Value outBuf : outBuffers) {
+    launchArgs.push_back(castToDynamicFirstDim(b, op->getLoc(), outBuf));
+  }
+  for (Value accBuf : accBuffers) {
+    launchArgs.push_back(castToDynamicFirstDim(b, op->getLoc(), accBuf));
+  }
+  for (size_t k = 0; k < numSrcs; ++k) {
+    for (size_t p = 0; p < numPolys; ++p) {
+      launchArgs.push_back(
+          castToDynamicFirstDim(b, op->getLoc(), ctSrcPolys[p][k]));
+    }
+    launchArgs.push_back(castToDynamicFirstDim(b, op->getLoc(), commonSrcs[k]));
+  }
+  launchArgs.push_back(arith::ConstantIntOp::create(b, outStart, 32));
+  launchArgs.push_back(arith::ConstantIntOp::create(b, primeOffset, 32));
+  launchArgs.push_back(arith::ConstantIntOp::create(b, numQ, 32));
+  launchArgs.push_back(arith::ConstantIntOp::create(b, auxStart, 32));
+  for (size_t k = 0; k < numSrcs; ++k) {
+    launchArgs.push_back(
+        arith::ConstantIntOp::create(b, ctOffsets[k].qOffset, 32));
+    launchArgs.push_back(
+        arith::ConstantIntOp::create(b, ctOffsets[k].auxOffset, 32));
+    launchArgs.push_back(
+        arith::ConstantIntOp::create(b, commonOffsets[k].qOffset, 32));
+    launchArgs.push_back(
+        arith::ConstantIntOp::create(b, commonOffsets[k].auxOffset, 32));
+  }
+
+  emit1DLaunch(b, kernelFunc, *totalThreads, launchArgs, kBlockDim);
+
+  rewriter.eraseOp(op);
+  return success();
+}
+
+// CPAccumOp: out = sum_k MontMul(ct_srcs[k], common_srcs[k])
+struct ConvertCPAccumOp : public OpRewritePattern<CPAccumOp> {
+  using OpRewritePattern<CPAccumOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(CPAccumOp op,
+                                PatternRewriter& rewriter) const override {
+    return rewriteCPAccumOp(op, rewriter, "cp_accum", {op.getOut()},
+                            /*accBuffers=*/{}, {op.getCtSrcs()},
+                            op.getCommonSrcs(), op.getOutLimbRange(),
+                            op.getPrimeOffset(), op.getNumAux());
+  }
+};
+
+// CPAccumAddOp: out = acc + sum_k MontMul(ct_srcs[k], common_srcs[k])
+struct ConvertCPAccumAddOp : public OpRewritePattern<CPAccumAddOp> {
+  using OpRewritePattern<CPAccumAddOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(CPAccumAddOp op,
+                                PatternRewriter& rewriter) const override {
+    return rewriteCPAccumOp(op, rewriter, "cp_accum_add", {op.getOut()},
+                            {op.getAcc()}, {op.getCtSrcs()}, op.getCommonSrcs(),
+                            op.getOutLimbRange(), op.getPrimeOffset(),
+                            op.getNumAux());
+  }
+};
+
+// CPAccum2Op: {out_bx, out_ax} = sum_k MontMul({ct_bx[k], ct_ax[k]},
+// common_srcs[k])
+struct ConvertCPAccum2Op : public OpRewritePattern<CPAccum2Op> {
+  using OpRewritePattern<CPAccum2Op>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(CPAccum2Op op,
+                                PatternRewriter& rewriter) const override {
+    return rewriteCPAccumOp(
+        op, rewriter, "cp_accum_2", {op.getOutBx(), op.getOutAx()},
+        /*accBuffers=*/{}, {op.getCtBxSrcs(), op.getCtAxSrcs()},
+        op.getCommonSrcs(), op.getOutLimbRange(), op.getPrimeOffset(),
+        op.getNumAux());
+  }
+};
+
+// CPAccumAdd2Op: {out_bx, out_ax} = {acc_bx, acc_ax} + sum_k
+// MontMul({ct_bx[k], ct_ax[k]}, common_srcs[k])
+struct ConvertCPAccumAdd2Op : public OpRewritePattern<CPAccumAdd2Op> {
+  using OpRewritePattern<CPAccumAdd2Op>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(CPAccumAdd2Op op,
+                                PatternRewriter& rewriter) const override {
+    return rewriteCPAccumOp(
+        op, rewriter, "cp_accum_add_2", {op.getOutBx(), op.getOutAx()},
+        {op.getAccBx(), op.getAccAx()}, {op.getCtBxSrcs(), op.getCtAxSrcs()},
+        op.getCommonSrcs(), op.getOutLimbRange(), op.getPrimeOffset(),
+        op.getNumAux());
+  }
+};
+
 struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
   using impl::CheddarGPUToGPUBase<CheddarGPUToGPU>::CheddarGPUToGPUBase;
 
@@ -1458,18 +1870,20 @@ struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
         .add<ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op,
              ConvertSub2Op, ConvertNeg2Op, ConvertMulOp, ConvertAddConstOp,
              ConvertSubConstOp, ConvertSubOppositeConstOp, ConvertMulConstOp,
-             ConvertCopyOp, ConvertZeroPadOp, ConvertPermuteOp,
-             ConvertPermute2Op, ConvertPermuteAccumOp, ConvertPermuteAccum2Op,
-             ConvertTensorOp, ConvertTensorSquareOp>(context);
+             ConvertCPAccumOp, ConvertCPAccumAddOp, ConvertCPAccum2Op,
+             ConvertCPAccumAdd2Op, ConvertCopyOp, ConvertZeroPadOp,
+             ConvertPermuteOp, ConvertPermute2Op, ConvertPermuteAccumOp,
+             ConvertPermuteAccum2Op, ConvertTensorOp, ConvertTensorSquareOp>(
+            context);
 
     ConversionTarget target(*context);
     target.addLegalDialect<arith::ArithDialect, gpu::GPUDialect,
                            LLVM::LLVMDialect, memref::MemRefDialect>();
-    target
-        .addIllegalOp<AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op, MulOp,
-                      AddConstOp, SubConstOp, SubOppositeConstOp, MulConstOp,
-                      CopyOp, ZeroPadOp, PermuteOp, Permute2Op, PermuteAccumOp,
-                      PermuteAccum2Op, TensorOp, TensorSquareOp>();
+    target.addIllegalOp<
+        AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op, MulOp, AddConstOp,
+        SubConstOp, SubOppositeConstOp, MulConstOp, CPAccumOp, CPAccumAddOp,
+        CPAccum2Op, CPAccumAdd2Op, CopyOp, ZeroPadOp, PermuteOp, Permute2Op,
+        PermuteAccumOp, PermuteAccum2Op, TensorOp, TensorSquareOp>();
 
     if (failed(applyPartialConversion(module, target, std::move(patterns)))) {
       signalPassFailure();
