@@ -7,8 +7,9 @@
 # - Entries must list their exact repo-relative POSIX file paths explicitly,
 #   with each path segment matching ^[A-Za-z0-9][A-Za-z0-9._-]*$ and no
 #   case-insensitive duplicates.
-# - Model files allow only `.safetensors`, `.json`, and `.txt` extensions
-#   (case-sensitive) and must include at least one `.safetensors` file.
+# - Model files allow only `.safetensors`, `.json`, `.txt`, and `.py`
+#   extensions (case-sensitive) and must include at least one `.safetensors`
+#   file. Pinned `.py` model files must be reviewed at the pinned commit SHA.
 # - Dataset files allow only the `.parquet` extension (case-sensitive).
 # - `license` records what the HuggingFace Hub page states.
 
@@ -62,8 +63,14 @@ license = "mit"
 source = "huggingface"
 repo = "dacorvo/mnist-mlp"
 revision = "7ed1e96d182395fd7380ea8495b9eb2364ce9dc1"
-files = ["config.json", "model.safetensors"]
+files = [
+  "config.json",
+  "configuration_mlp.py",
+  "model.safetensors",
+  "modeling_mlp.py",
+]
 input_type = "image_tensors"
+input_shape = [1, 784]
 license = "apache-2.0"
 dataset = "mnist_test"
 pipelines = ["ckks_lattigo"]
@@ -74,6 +81,7 @@ repo = "abidlabs/mnist-vit-tiny-1min"
 revision = "9f462612c6a055b4a806f861420898537b2d43ce"
 files = ["config.json", "model.safetensors", "preprocessor_config.json"]
 input_type = "image_tensors"
+input_shape = [1, 3, 224, 224]
 license = "apache-2.0"
 dataset = "mnist_test"
 pipelines = ["ckks_lattigo"]
@@ -84,6 +92,7 @@ repo = "Tobik811/resnet18-cifar10"
 revision = "4970cc6ce4f2d007be83050d6bca6c2abdb2cc7d"
 files = ["config.json", "model.safetensors", "preprocessor_config.json"]
 input_type = "image_tensors"
+input_shape = [1, 3, 224, 224]
 license = "unknown"
 dataset = "cifar10_test"
 pipelines = ["ckks_lattigo"]
@@ -94,6 +103,7 @@ repo = "mmabas77/fashion-mnist-mobilenetv2"
 revision = "8b88d7aefc900936fb888533fd55d33d342f5fc9"
 files = ["config.json", "model.safetensors"]
 input_type = "image_tensors"
+input_shape = [1, 3, 224, 224]
 license = "other"
 dataset = "fashion_mnist_test"
 pipelines = ["ckks_lattigo"]
@@ -104,6 +114,7 @@ repo = "BeckerAnas/convnext-tiny-224-finetuned-cifar10"
 revision = "f6751cfcb045dc263ab8edec65cd3b2e75e91ad0"
 files = ["config.json", "model.safetensors", "preprocessor_config.json"]
 input_type = "image_tensors"
+input_shape = [1, 3, 224, 224]
 license = "apache-2.0"
 dataset = "cifar10_test"
 pipelines = ["ckks_lattigo"]
@@ -114,6 +125,7 @@ repo = "jcollado/swin-tiny-patch4-window7-224-finetuned-cifar10"
 revision = "7ca1d03622f3745699d14d5c29f5001778502627"
 files = ["config.json", "model.safetensors", "preprocessor_config.json"]
 input_type = "image_tensors"
+input_shape = [1, 3, 224, 224]
 license = "apache-2.0"
 dataset = "cifar10_test"
 pipelines = ["ckks_lattigo"]

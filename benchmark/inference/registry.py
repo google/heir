@@ -13,7 +13,7 @@ DEFAULT_REGISTRY_PATH = pathlib.Path(__file__).parent / "models.toml"
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9_]{0,63}")
 _REV_RE = re.compile(r"[0-9a-f]{40}")
 _SEG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-_MODEL_EXTS = frozenset({".safetensors", ".json", ".txt"})
+_MODEL_EXTS = frozenset({".safetensors", ".json", ".txt", ".py"})
 
 
 class RegistryError(ValueError):
@@ -57,6 +57,7 @@ class Model:
   id: str
   source: HuggingFaceSource
   input_type: str
+  input_shape: tuple[int, ...]
   license: str
   dataset: str
   pipelines: tuple[str, ...]
@@ -157,10 +158,23 @@ def parse_registry(text: str) -> Registry:
       pipes = tuple(tbl["pipelines"])
       if not pipes or any(p not in pipelines for p in pipes):
         raise RegistryError(f"models.{eid}.pipelines: unknown or empty")
+      raw_shape = tbl["input_shape"]
+      if (
+          not isinstance(raw_shape, list)
+          or not raw_shape
+          or any(
+              isinstance(d, bool) or not isinstance(d, int) or d <= 0
+              for d in raw_shape
+          )
+      ):
+        raise RegistryError(
+            f"models.{eid}.input_shape: must be non-empty positive ints"
+        )
       models[eid] = Model(
           id=eid,
           source=_parse_source(tbl, f"models.{eid}", is_model=True),
           input_type=tbl["input_type"],
+          input_shape=tuple(raw_shape),
           license=tbl["license"],
           dataset=ds,
           pipelines=pipes,

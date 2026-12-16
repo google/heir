@@ -38,12 +38,25 @@ py_library(
 )
 
 py_library(
+    name = "export",
+    srcs = ["export.py"],
+    deps = [
+        ":fetch",
+        ":records",
+        ":registry",
+        ":store",
+    ],
+)
+
+py_library(
     name = "test_helpers",
     testonly = True,
     srcs = ["test_helpers.py"],
     # copybara: type_checking = False
     deps = [
+        ":export",
         ":fetch",
+        ":records",
         ":registry",
         ":store",
     ],
@@ -84,6 +97,17 @@ py_test(
     srcs = ["fetch_test.py"],
     deps = [
         ":fetch",
+        ":store",
+        ":test_helpers",
+        "@abseil-py//absl/testing:absltest",
+    ],
+)
+
+py_test(
+    name = "export_test",
+    srcs = ["export_test.py"],
+    deps = [
+        ":export",
         ":store",
         ":test_helpers",
         "@abseil-py//absl/testing:absltest",

@@ -4,15 +4,19 @@ import hashlib
 import http.server
 import json
 import pathlib
+import stat
 import threading
 from typing import Any
 
+from benchmark.inference import export
 from benchmark.inference import fetch
+from benchmark.inference import records
 from benchmark.inference import registry
 from benchmark.inference import store
 
 COMMIT, REV_DS, REV_M1, REV_M2 = "1" * 40, "a" * 40, "b" * 40, "c" * 40
 RUN_ID = f"20261126T001000Z_{COMMIT}"
+VERSIONS = export.ToolVersions("2.8.0", "20260101.1", "4.48.0")
 
 
 def make_registry(toml_path: pathlib.Path | None = None) -> registry.Registry:
@@ -46,6 +50,7 @@ repo = "org/model-one"
 revision = "{REV_M1}"
 files = ["config.json", "model.safetensors", "preprocessor_config.json"]
 input_type = "image_tensors"
+input_shape = [1, 3, 32, 32]
 license = "apache-2.0"
 dataset = "ds_one"
 pipelines = ["p_heir"]
@@ -55,6 +60,7 @@ repo = "org/model-two"
 revision = "{REV_M2}"
 files = ["config.json", "model.safetensors"]
 input_type = "image_tensors"
+input_shape = [1, 3, 32, 32]
 license = "mit"
 dataset = "ds_one"
 pipelines = ["p_heir", "p_two"]
@@ -99,6 +105,49 @@ def seed_fetched_model(
       encoding="utf-8",
   )
   return mdir
+
+
+class StubExporter:
+
+  def versions(self) -> export.ToolVersions:
+    return VERSIONS
+
+  def export(
+      self, model: registry.Model, model_dir: pathlib.Path
+  ) -> export.ExportPayload:
+    del model_dir
+    return export.ExportPayload(
+        mlir_text=f"module @{model.id} {{}}\n",
+        entry_point="main",
+        input_shape=model.input_shape,
+        input_dtype="float32",
+        output_shape=(1, 2),
+        output_dtype="float32",
+        sample_input_bytes=b"\x00" * 8,
+        sample_output_bytes=b"\x00" * 8,
+    )
+
+
+def seed_export_ok(
+    rs: store.ResultStore,
+    reg: registry.Registry,
+    model_id: str,
+    run_id: str = RUN_ID,
+) -> records.Result:
+  seed_fetched_model(rs, reg.models[model_id])
+  res = export.export_model(rs, run_id, reg, model_id, exporter=StubExporter())
+  assert res.status == "ok", res.reason
+  return res
+
+
+def write_fake_tool(
+    tools_dir: pathlib.Path, name: str, body: str
+) -> pathlib.Path:
+  tools_dir.mkdir(parents=True, exist_ok=True)
+  p = tools_dir / name
+  p.write_text("#!/bin/sh\n" + body.lstrip("\n"), encoding="utf-8")
+  p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP)
+  return p
 
 
 class MockHFServer:
