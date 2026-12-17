@@ -120,9 +120,10 @@ class LWEToCrossTPUTypeConverter : public TypeConverter {
       }
 
       auto ui32 = IntegerType::get(ctx, 32, IntegerType::Unsigned);
+      auto encoding = cross_tpu::EncodingAttr::get(ctx);
       return RankedTensorType::get(
-          {batchSize, size, degree, static_cast<int64_t>(moduli->size())},
-          ui32);
+          {batchSize, size, degree, static_cast<int64_t>(moduli->size())}, ui32,
+          encoding);
     });
   }
 };
