@@ -18,18 +18,21 @@ py_library(
 py_library(
     name = "records",
     srcs = ["records.py"],
+    # copybara: type_checking = False
     deps = [":registry"],
 )
 
 py_library(
     name = "store",
     srcs = ["store.py"],
+    # copybara: type_checking = False
     deps = [":records"],
 )
 
 py_library(
     name = "fetch",
     srcs = ["fetch.py"],
+    # copybara: type_checking = False
     deps = [
         ":records",
         ":registry",
@@ -40,6 +43,7 @@ py_library(
 py_library(
     name = "export",
     srcs = ["export.py"],
+    # copybara: type_checking = False
     deps = [
         ":fetch",
         ":records",
@@ -76,6 +80,7 @@ py_test(
 py_test(
     name = "records_test",
     srcs = ["records_test.py"],
+    # copybara: type_checking = False
     deps = [
         ":records",
         "@abseil-py//absl/testing:absltest",
@@ -85,6 +90,7 @@ py_test(
 py_test(
     name = "store_test",
     srcs = ["store_test.py"],
+    # copybara: type_checking = False
     deps = [
         ":records",
         ":store",
@@ -95,6 +101,7 @@ py_test(
 py_test(
     name = "fetch_test",
     srcs = ["fetch_test.py"],
+    # copybara: type_checking = False
     deps = [
         ":fetch",
         ":store",
@@ -106,6 +113,7 @@ py_test(
 py_test(
     name = "export_test",
     srcs = ["export_test.py"],
+    # copybara: type_checking = False
     deps = [
         ":export",
         ":store",
