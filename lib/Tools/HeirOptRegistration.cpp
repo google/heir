@@ -26,6 +26,7 @@
 #include "lib/Dialect/CheddarGPU/IR/CheddarGPUDialect.h"
 #include "lib/Dialect/CheddarGPU/Transforms/BufferizableOpInterfaceImpl.h"
 #include "lib/Dialect/Comb/IR/CombDialect.h"
+#include "lib/Dialect/CrossTPU/Conversions/CrossTPUToStableHLO/CrossTPUToStableHLO.h"
 #include "lib/Dialect/CrossTPU/IR/CrossTPUDialect.h"
 #include "lib/Dialect/Debug/IR/DebugDialect.h"
 #include "lib/Dialect/Debug/Transforms/Passes.h"
@@ -505,6 +506,7 @@ void registerAllHEIRPasses() {
   // Dialect conversion passes in HEIR
   bgv::registerBGVToLWEPasses();
   cheddar_gpu::registerCheddarGPUToGPUPasses();
+  cross_tpu::registerCrossTPUToStableHLOPasses();
   lwe::registerLWEToCrossTPUPasses();
   lwe::registerLWEToJaxiteWordPasses();
   lwe::registerLWEToLattigoPasses();
