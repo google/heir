@@ -1064,6 +1064,130 @@ struct ConvertZeroPadOp : public OpRewritePattern<ZeroPadOp> {
   }
 };
 
+// ModUpToMaxOp: Broadcast limb 0 and reduce modulo each target prime
+struct ConvertModUpToMaxOp : public OpRewritePattern<ModUpToMaxOp> {
+  using OpRewritePattern<ModUpToMaxOp>::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(ModUpToMaxOp op,
+                                PatternRewriter& rewriter) const override {
+    FailureOr<ValidatedPolyBuffer> validated =
+        validatePolyBufferWithParams(op, op.getOut().getType());
+    if (failed(validated)) return failure();
+
+    auto inType = cast<MemRefType>(op.getIn().getType());
+    if (failed(validateKernelBufferType(op, inType))) return failure();
+
+    const ModuleParams& modParams = validated->modParams;
+    MemRefType outType = validated->memrefType;
+    int64_t degree = modParams.degree;
+    uint32_t word = modParams.word;
+    size_t totalLimbs = modParams.params.getNumLimbs();
+
+    int64_t outStart = 0;
+    int64_t outCount = outType.getDimSize(0);
+    if (auto range = op.getOutLimbRange()) {
+      outStart = (*range)[0];
+      outCount = (*range)[1];
+    }
+
+    // Reject in-place `out == in` overlapping limb 0 when writing multiple
+    // limbs: limb 0 would be overwritten while threads for other limbs read it.
+    if (outCount > 1 &&
+        failed(validateNoOverlappingBufferAlias(
+            op, {op.getOut()}, outStart, outCount, {op.getIn()}, /*srcStart=*/0,
+            /*srcCount=*/1,
+            "in-place mod_up_to_max overlapping limb 0 is not supported"))) {
+      return failure();
+    }
+
+    int64_t numAux = op.getNumAux().value_or(0);
+    int64_t alpha = static_cast<int64_t>(modParams.params.getAux().size());
+    int64_t auxStart = static_cast<int64_t>(totalLimbs) - alpha;
+    if (numAux > alpha) {
+      return op.emitOpError(llvm::formatv(
+          "num_aux ({0}) exceeds module params aux limb count ({1})", numAux,
+          alpha));
+    }
+    int64_t numQ = outCount - numAux;
+    if (numQ > auxStart) {
+      return op.emitOpError(llvm::formatv(
+          "main limb count ({0}) exceeds module params ter + main limb count "
+          "({1})",
+          numQ, auxStart));
+    }
+    int64_t primeOffset = op.getPrimeOffset().value_or(outStart);
+    if (primeOffset < 0 || primeOffset > auxStart - numQ) {
+      return op.emitOpError(llvm::formatv(
+          "prime_offset ({0}) + main limb count ({1}) out of range [0, {2}]",
+          primeOffset, numQ, auxStart));
+    }
+
+    FailureOr<int64_t> totalThreads =
+        validateLaunchGeometry(op, outCount, degree);
+    if (failed(totalThreads)) return failure();
+
+    ImplicitLocOpBuilder b(op.getLoc(), rewriter);
+    auto module = op->getParentOfType<ModuleOp>();
+    gpu::GPUModuleOp gpuMod = getOrCreateGpuModule(module);
+    getOrCreateDevicePrimesGlobal(gpuMod, modParams.params, word);
+
+    std::string kernelName =
+        llvm::formatv("cheddar_gpu_mod_up_to_max_w{0}_deg{1}", word, degree);
+
+    Type elemType = outType.getElementType();
+    auto dynMemrefType =
+        MemRefType::get({ShapedType::kDynamic, degree}, elemType);
+    Type indexType = b.getIndexType();
+    Type i32Type = b.getI32Type();
+    auto kernelType = FunctionType::get(
+        b.getContext(),
+        {dynMemrefType, dynMemrefType, indexType, i32Type, i32Type, i32Type},
+        {});
+
+    gpu::GPUFuncOp kernelFunc = getOrCreateKernel(
+        gpuMod, kernelName, kernelType,
+        [&](OpBuilder& kb, Location loc, Block* entryBlock) {
+          ImplicitLocOpBuilder ib(loc, kb);
+          Value outArg = entryBlock->getArgument(0);
+          Value inArg = entryBlock->getArgument(1);
+          Value outStartArg = entryBlock->getArgument(2);
+          Value primeOffsetArg = entryBlock->getArgument(3);
+          Value numQArg = entryBlock->getArgument(4);
+          Value auxStartArg = entryBlock->getArgument(5);
+
+          LimbCoordAndPrime coord = emitThreadLimbAndPrime(
+              ib, degree, word, totalLimbs, primeOffsetArg, numQArg,
+              auxStartArg, /*needsQInv=*/false);
+
+          Value outLimb =
+              arith::AddIOp::create(ib, coord.localLimbIndex, outStartArg);
+
+          Value c0 = arith::ConstantIndexOp::create(ib, 0);
+          Value inVal = memref::LoadOp::create(
+              ib, inArg, ValueRange{c0, coord.coeffIndex});
+          Value res = arith::RemUIOp::create(ib, inVal, coord.q);
+          memref::StoreOp::create(ib, res, outArg,
+                                  ValueRange{outLimb, coord.coeffIndex});
+          gpu::ReturnOp::create(ib);
+        });
+
+    Value outDyn = castToDynamicFirstDim(b, op.getLoc(), op.getOut());
+    Value inDyn = castToDynamicFirstDim(b, op.getLoc(), op.getIn());
+    Value outStartVal = arith::ConstantIndexOp::create(b, outStart);
+    Value primeOffsetVal = arith::ConstantIntOp::create(b, primeOffset, 32);
+    Value numQVal = arith::ConstantIntOp::create(b, numQ, 32);
+    Value auxStartVal = arith::ConstantIntOp::create(b, auxStart, 32);
+
+    emit1DLaunch(b, kernelFunc, *totalThreads,
+                 ValueRange{outDyn, inDyn, outStartVal, primeOffsetVal, numQVal,
+                            auxStartVal},
+                 kBlockDim);
+
+    rewriter.eraseOp(op);
+    return success();
+  }
+};
+
 static LogicalResult validateDistinctOutputBuffers(Operation* op,
                                                    ArrayRef<Value> outBuffers) {
   for (size_t i = 0; i < outBuffers.size(); ++i) {
@@ -2011,14 +2135,15 @@ struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
     ModuleOp module = getOperation();
 
     RewritePatternSet patterns(context);
-    patterns.add<
-        ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op, ConvertSub2Op,
-        ConvertNeg2Op, ConvertMulOp, ConvertAddConstOp, ConvertSubConstOp,
-        ConvertSubOppositeConstOp, ConvertMulConstOp, ConvertMulImaginaryUnitOp,
-        ConvertCPAccumOp, ConvertCPAccumAddOp, ConvertCPAccum2Op,
-        ConvertCPAccumAdd2Op, ConvertCopyOp, ConvertZeroPadOp, ConvertPermuteOp,
-        ConvertPermute2Op, ConvertPermuteAccumOp, ConvertPermuteAccum2Op,
-        ConvertTensorOp, ConvertTensorSquareOp>(context);
+    patterns
+        .add<ConvertAddOp, ConvertSubOp, ConvertNegOp, ConvertAdd2Op,
+             ConvertSub2Op, ConvertNeg2Op, ConvertMulOp, ConvertAddConstOp,
+             ConvertSubConstOp, ConvertSubOppositeConstOp, ConvertMulConstOp,
+             ConvertMulImaginaryUnitOp, ConvertCPAccumOp, ConvertCPAccumAddOp,
+             ConvertCPAccum2Op, ConvertCPAccumAdd2Op, ConvertCopyOp,
+             ConvertZeroPadOp, ConvertModUpToMaxOp, ConvertPermuteOp,
+             ConvertPermute2Op, ConvertPermuteAccumOp, ConvertPermuteAccum2Op,
+             ConvertTensorOp, ConvertTensorSquareOp>(context);
 
     ConversionTarget target(*context);
     target.addLegalDialect<arith::ArithDialect, gpu::GPUDialect,
@@ -2026,9 +2151,9 @@ struct CheddarGPUToGPU : public impl::CheddarGPUToGPUBase<CheddarGPUToGPU> {
     target.addIllegalOp<AddOp, SubOp, NegOp, Add2Op, Sub2Op, Neg2Op, MulOp,
                         AddConstOp, SubConstOp, SubOppositeConstOp, MulConstOp,
                         MulImaginaryUnitOp, CPAccumOp, CPAccumAddOp, CPAccum2Op,
-                        CPAccumAdd2Op, CopyOp, ZeroPadOp, PermuteOp, Permute2Op,
-                        PermuteAccumOp, PermuteAccum2Op, TensorOp,
-                        TensorSquareOp>();
+                        CPAccumAdd2Op, CopyOp, ZeroPadOp, ModUpToMaxOp,
+                        PermuteOp, Permute2Op, PermuteAccumOp, PermuteAccum2Op,
+                        TensorOp, TensorSquareOp>();
 
     if (failed(applyPartialConversion(module, target, std::move(patterns)))) {
       signalPassFailure();

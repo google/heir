@@ -1332,3 +1332,170 @@ module attributes {cheddar_gpu.params = #params_iu_even} {
     return
   }
 }
+
+// -----
+
+module {
+  func.func @test_mod_up_to_max_missing_params(
+      %out: memref<1x256xi32>, %in: memref<1x256xi32>) {
+    // expected-error @below {{missing cheddar_gpu.params on module}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mod_up_to_max'}}
+    cheddar_gpu.mod_up_to_max %out, %in
+        : (memref<1x256xi32>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mutm_deg = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mutm_deg} {
+  func.func @test_mod_up_to_max_degree_mismatch(
+      %out: memref<1x128xi32>, %in: memref<1x128xi32>) {
+    // expected-error @below {{operand degree (128) does not match module params degree (256)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mod_up_to_max'}}
+    cheddar_gpu.mod_up_to_max %out, %in
+        : (memref<1x128xi32>, memref<1x128xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mutm_word = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mutm_word} {
+  func.func @test_mod_up_to_max_word_mismatch(
+      %out: memref<1x256xi64>, %in: memref<1x256xi64>) {
+    // expected-error @below {{operand bitwidth (64) does not match module params word (32)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mod_up_to_max'}}
+    cheddar_gpu.mod_up_to_max %out, %in
+        : (memref<1x256xi64>, memref<1x256xi64>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mutm_layout = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mutm_layout} {
+  func.func @test_mod_up_to_max_non_identity_layout(
+      %out: memref<1x256xi32, strided<[?, ?], offset: ?>>,
+      %in: memref<1x256xi32>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mod_up_to_max'}}
+    cheddar_gpu.mod_up_to_max %out, %in
+        : (memref<1x256xi32, strided<[?, ?], offset: ?>>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mutm_mem = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mutm_mem} {
+  func.func @test_mod_up_to_max_in_non_default_memory_space(
+      %out: memref<1x256xi32>, %in: memref<1x256xi32, 1>) {
+    // expected-error @below {{requires operands with an identity layout in the default memory space}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mod_up_to_max'}}
+    cheddar_gpu.mod_up_to_max %out, %in
+        : (memref<1x256xi32>, memref<1x256xi32, 1>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mutm_aux = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mutm_aux} {
+  func.func @test_mod_up_to_max_num_aux_exceeds_alpha(
+      %out: memref<2x256xi32>, %in: memref<1x256xi32>) {
+    // expected-error @below {{num_aux (2) exceeds module params aux limb count (1)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mod_up_to_max'}}
+    cheddar_gpu.mod_up_to_max %out, %in <{
+      num_aux = 2 : i64
+    }> : (memref<2x256xi32>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mutm_main = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mutm_main} {
+  func.func @test_mod_up_to_max_main_limbs_exceed(
+      %out: memref<3x256xi32>, %in: memref<1x256xi32>) {
+    // expected-error @below {{main limb count (3) exceeds module params ter + main limb count (2)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mod_up_to_max'}}
+    cheddar_gpu.mod_up_to_max %out, %in
+        : (memref<3x256xi32>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mutm_poff = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mutm_poff} {
+  func.func @test_mod_up_to_max_prime_offset_out_of_range(
+      %out: memref<1x256xi32>, %in: memref<1x256xi32>) {
+    // expected-error @below {{prime_offset (2) + main limb count (1) out of range [0, 2]}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mod_up_to_max'}}
+    cheddar_gpu.mod_up_to_max %out, %in <{
+      prime_offset = 2 : i64
+    }> : (memref<1x256xi32>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mutm_ovf = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mutm_ovf} {
+  func.func @test_mod_up_to_max_prime_offset_overflow(
+      %out: memref<1x256xi32>, %in: memref<1x256xi32>) {
+    // expected-error @below {{prime_offset (9223372036854775807) + main limb count (1) out of range [0, 2]}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mod_up_to_max'}}
+    cheddar_gpu.mod_up_to_max %out, %in <{
+      prime_offset = 9223372036854775807 : i64
+    }> : (memref<1x256xi32>, memref<1x256xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mutm_grid = #cheddar_gpu.params<word = 32, log_n = 6, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mutm_grid} {
+  func.func @test_mod_up_to_max_grid_truncation(
+      %out: memref<1x64xi32>, %in: memref<1x64xi32>) {
+    // expected-error @below {{total threads (64) must be positive and divisible by block dimension (256)}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mod_up_to_max'}}
+    cheddar_gpu.mod_up_to_max %out, %in
+        : (memref<1x64xi32>, memref<1x64xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mutm_alias = #cheddar_gpu.params<word = 32, log_n = 8, ter = [17], main = [97], aux = [257], level_config = [[[1 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mutm_alias} {
+  func.func @test_mod_up_to_max_in_place_overlapping_limb0(
+      %buf: memref<2x256xi32>) {
+    // expected-error @below {{in-place mod_up_to_max overlapping limb 0 is not supported}}
+    // expected-error @below {{failed to legalize operation 'cheddar_gpu.mod_up_to_max'}}
+    cheddar_gpu.mod_up_to_max %buf, %buf
+        : (memref<2x256xi32>, memref<2x256xi32>) -> ()
+    return
+  }
+}
