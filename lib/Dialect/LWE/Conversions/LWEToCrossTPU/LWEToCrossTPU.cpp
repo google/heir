@@ -22,15 +22,18 @@
 #include "llvm/include/llvm/ADT/APInt.h"                 // from @llvm-project
 #include "llvm/include/llvm/ADT/ArrayRef.h"              // from @llvm-project
 #include "llvm/include/llvm/ADT/SmallVector.h"           // from @llvm-project
+#include "mlir/include/mlir/Dialect/Tensor/IR/Tensor.h"  // from @llvm-project
 #include "mlir/include/mlir/IR/Attributes.h"             // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinAttributes.h"      // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinOps.h"             // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinTypeInterfaces.h"  // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinTypes.h"           // from @llvm-project
 #include "mlir/include/mlir/IR/MLIRContext.h"            // from @llvm-project
+#include "mlir/include/mlir/IR/OpDefinition.h"           // from @llvm-project
 #include "mlir/include/mlir/IR/PatternMatch.h"           // from @llvm-project
 #include "mlir/include/mlir/IR/TypeUtilities.h"          // from @llvm-project
 #include "mlir/include/mlir/IR/Types.h"                  // from @llvm-project
+#include "mlir/include/mlir/IR/Value.h"                  // from @llvm-project
 #include "mlir/include/mlir/Support/LLVM.h"              // from @llvm-project
 #include "mlir/include/mlir/Support/LogicalResult.h"     // from @llvm-project
 #include "mlir/include/mlir/Transforms/DialectConversion.h"  // from @llvm-project
@@ -120,9 +123,10 @@ class LWEToCrossTPUTypeConverter : public TypeConverter {
       }
 
       auto ui32 = IntegerType::get(ctx, 32, IntegerType::Unsigned);
+      auto encoding = cross_tpu::EncodingAttr::get(ctx);
       return RankedTensorType::get(
-          {batchSize, size, degree, static_cast<int64_t>(moduli->size())},
-          ui32);
+          {batchSize, size, degree, static_cast<int64_t>(moduli->size())}, ui32,
+          encoding);
     });
   }
 };
@@ -145,6 +149,94 @@ struct ConvertBinOp : public OpConversionPattern<SourceOp> {
 
     rewriter.replaceOpWithNewOp<TargetOp>(op, resultType, adaptor.getLhs(),
                                           adaptor.getRhs());
+    return success();
+  }
+};
+
+struct ConvertRMulOp : public OpConversionPattern<lwe::RMulOp> {
+  using OpConversionPattern<lwe::RMulOp>::OpConversionPattern;
+
+  LogicalResult matchAndRewrite(
+      lwe::RMulOp op, OpAdaptor adaptor,
+      ConversionPatternRewriter& rewriter) const override {
+    auto lhsTy = dyn_cast<RankedTensorType>(adaptor.getLhs().getType());
+    auto rhsTy = dyn_cast<RankedTensorType>(adaptor.getRhs().getType());
+    auto resultTy = dyn_cast_or_null<RankedTensorType>(
+        getTypeConverter()->convertType(op.getOutput().getType()));
+    if (!lhsTy || !rhsTy || !resultTy || lhsTy.getRank() != 4 ||
+        rhsTy.getRank() != 4 || resultTy.getRank() != 4) {
+      return rewriter.notifyMatchFailure(
+          op, "expected rank-4 tensor converted operand and result types");
+    }
+
+    int64_t batch = lhsTy.getDimSize(0);
+    int64_t lhsSize = lhsTy.getDimSize(1);
+    int64_t rhsSize = rhsTy.getDimSize(1);
+    int64_t degree = lhsTy.getDimSize(2);
+    int64_t numModuli = lhsTy.getDimSize(3);
+    int64_t outSize = lhsSize + rhsSize - 1;
+    if (rhsTy.getDimSize(0) != batch || resultTy.getDimSize(0) != batch ||
+        rhsTy.getDimSize(2) != degree || resultTy.getDimSize(2) != degree ||
+        rhsTy.getDimSize(3) != numModuli ||
+        resultTy.getDimSize(3) != numModuli ||
+        resultTy.getDimSize(1) != outSize ||
+        lhsTy.getElementType() != resultTy.getElementType() ||
+        rhsTy.getElementType() != resultTy.getElementType() ||
+        lhsTy.getEncoding() != resultTy.getEncoding() ||
+        rhsTy.getEncoding() != resultTy.getEncoding()) {
+      return rewriter.notifyMatchFailure(
+          op, "expected compatible converted operand and result shapes");
+    }
+
+    ImplicitLocOpBuilder b(op.getLoc(), rewriter);
+    auto sliceTy = RankedTensorType::get({batch, 1, degree, numModuli},
+                                         resultTy.getElementType(),
+                                         resultTy.getEncoding());
+    auto extractParts = [&](Value ct, int64_t size) {
+      SmallVector<Value> parts;
+      parts.reserve(size);
+      if (size == 1) {
+        parts.push_back(ct);
+        return parts;
+      }
+      SmallVector<OpFoldResult> sizes = {
+          b.getIndexAttr(batch), b.getIndexAttr(1), b.getIndexAttr(degree),
+          b.getIndexAttr(numModuli)};
+      SmallVector<OpFoldResult> strides(4, b.getIndexAttr(1));
+      for (int64_t i = 0; i < size; ++i) {
+        SmallVector<OpFoldResult> offsets = {
+            b.getIndexAttr(0), b.getIndexAttr(i), b.getIndexAttr(0),
+            b.getIndexAttr(0)};
+        parts.push_back(tensor::ExtractSliceOp::create(b, sliceTy, ct, offsets,
+                                                       sizes, strides));
+      }
+      return parts;
+    };
+
+    SmallVector<Value> lhsParts = extractParts(adaptor.getLhs(), lhsSize);
+    SmallVector<Value> rhsParts = extractParts(adaptor.getRhs(), rhsSize);
+
+    // Ciphertext polynomial-vector convolution in NTT domain:
+    // out[k] = sum_{i + j == k} lhs[i] * rhs[j].
+    SmallVector<Value> outParts(outSize);
+    for (int64_t i = 0; i < lhsSize; ++i) {
+      for (int64_t j = 0; j < rhsSize; ++j) {
+        Value prod = cross_tpu::MulOp::create(b, lhsParts[i], rhsParts[j]);
+        int64_t k = i + j;
+        outParts[k] =
+            outParts[k] ? Value(cross_tpu::AddOp::create(b, outParts[k], prod))
+                        : prod;
+      }
+    }
+
+    if (outSize == 1) {
+      rewriter.replaceOp(op, outParts[0]);
+      return success();
+    }
+    // Pass resultTy explicitly so #cross_tpu.encoding is preserved; the
+    // type-inferring builder drops tensor encodings.
+    Value concat = tensor::ConcatOp::create(b, resultTy, /*dim=*/1, outParts);
+    rewriter.replaceOp(op, concat);
     return success();
   }
 };
@@ -200,13 +292,13 @@ struct LWEToCrossTPU : public impl::LWEToCrossTPUBase<LWEToCrossTPU> {
     LWEToCrossTPUTypeConverter typeConverter(context, qtower.asArrayRef());
     ConversionTarget target(*context);
     target.addLegalOp<ModuleOp>();
-    target.addLegalDialect<cross_tpu::CrossTPUDialect>();
+    target.addLegalDialect<cross_tpu::CrossTPUDialect, tensor::TensorDialect>();
     target.addIllegalDialect<lwe::LWEDialect>();
 
     RewritePatternSet patterns(context);
     patterns.add<ConvertBinOp<lwe::RAddOp, cross_tpu::AddOp>,
-                 ConvertBinOp<lwe::RSubOp, cross_tpu::SubOp>>(typeConverter,
-                                                              context);
+                 ConvertBinOp<lwe::RSubOp, cross_tpu::SubOp>, ConvertRMulOp>(
+        typeConverter, context);
     addStructuralConversionPatterns(typeConverter, patterns, target);
 
     ConversionConfig config;
