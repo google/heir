@@ -5,6 +5,7 @@
 #include "lib/Dialect/CrossTPU/IR/CrossTPUDialect.h"
 #include "mlir/include/mlir/IR/Attributes.h"         // from @llvm-project
 #include "mlir/include/mlir/IR/BuiltinAttributes.h"  // from @llvm-project
+#include "mlir/include/mlir/IR/TensorEncoding.h"     // from @llvm-project
 // IWYU pragma: end_keep
 
 #define GET_ATTRDEF_CLASSES
