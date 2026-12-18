@@ -10,6 +10,8 @@ def CrossTPU_Dialect : Dialect {
   let description = [{
     This dialect contains operations for CKKS optimized for TPU,
     based on the [CROSS project](https://github.com/EfficientPPML/CROSS).
+    Elements along limb `i` are canonical residues in `[0, q_i)`. Ciphertext
+    polynomials are assumed to be in NTT (evaluation) domain, matching CROSS.
   }];
 
   let cppNamespace = "::mlir::heir::cross_tpu";
