@@ -6,7 +6,7 @@ load("@bazel_tools//tools/build_defs/repo:utils.bzl", "maybe")
 
 def _llvm_deps_impl(_):
     """Implementation of the llvm_deps module extension."""
-    LLVM_COMMIT = "b7be2636b655546da13e5fb1f4eb7ad5f117f48c"
+    LLVM_COMMIT = "68037a5bb333d0ecb0f62b846df2a4e34bf10160"
 
     # Download LLVM/MLIR using a git repository
     new_git_repository(
