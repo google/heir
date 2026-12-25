@@ -29,7 +29,16 @@ def CeriumGPU_Dialect : Dialect {
   }];
 
   let cppNamespace = "::mlir::heir::cerium_gpu";
-  let hasInitializer = 0;
+
+  let extraClassDeclaration = [{
+    /// Name of the module attribute that holds the scheme parameters, a
+    /// `ParamsAttr`.
+    static constexpr ::llvm::StringLiteral kCeriumGpuParamsAttr =
+        "cerium_gpu.params";
+  }];
+
+  let useDefaultAttributePrinterParser = 1;
+  let hasInitializer = 1;
 }
 
 #endif  // LIB_DIALECT_CERIUMGPU_IR_CERIUMGPU_DIALECT_TD_
