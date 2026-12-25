@@ -1191,3 +1191,98 @@ module attributes {cheddar_gpu.params = #params_iunit_64} {
     return
   }
 }
+
+// -----
+
+#params_mutm_32 = #cheddar_gpu.params<word = 32, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mutm_32} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-NOT: @__cheddar_q_inv
+  // CHECK: memref.global "private" constant @__cheddar_primes : memref<4xi32> = dense<[17, 97, 193, 257]>
+  // CHECK-NOT: @__cheddar_q_inv
+  // CHECK:   gpu.func @cheddar_gpu_mod_up_to_max_w32_deg65536
+  // CHECK-SAME: (%[[ARG0:[^:]*]]: memref<?x65536xi32>, %[[ARG1:[^:]*]]: memref<?x65536xi32>, %[[ARG2:[^:]*]]: index, %[[ARG3:[^:]*]]: i32, %[[ARG4:[^:]*]]: i32, %[[ARG5:[^:]*]]: i32) kernel
+  // CHECK:     %[[COEFF:.*]] = arith.index_cast %{{.*}} : i32 to index
+  // CHECK:     %[[LLIMB:.*]] = arith.index_cast %{{.*}} : i32 to index
+  // CHECK:     %[[PRIMES:.*]] = memref.get_global @__cheddar_primes : memref<4xi32>
+  // CHECK:     %[[Q:.*]] = memref.load %[[PRIMES]][%{{.*}}] : memref<4xi32>
+  // CHECK:     %[[OLIMB:.*]] = arith.addi %[[LLIMB]], %[[ARG2]] : index
+  // CHECK:     %[[C0:.*]] = arith.constant 0 : index
+  // CHECK:     %[[IN_VAL:.*]] = memref.load %[[ARG1]][%[[C0]], %[[COEFF]]] : memref<?x65536xi32>
+  // CHECK:     %[[RES:.*]] = arith.remui %[[IN_VAL]], %[[Q]] : i32
+  // CHECK:     memref.store %[[RES]], %[[ARG0]][%[[OLIMB]], %[[COEFF]]] : memref<?x65536xi32>
+  // CHECK:     gpu.return
+  // CHECK:   }
+  // CHECK-NOT: gpu.func @cheddar_gpu_mod_up_to_max_w32_deg65536
+
+  // CHECK: func.func @test_mod_up_to_max_basic
+  // CHECK-DAG: %[[M0_OST:.*]] = arith.constant 0 : index
+  // CHECK-DAG: %[[M0_POFF:.*]] = arith.constant 0 : i32
+  // CHECK-DAG: %[[M0_NUMQ:.*]] = arith.constant 3 : i32
+  // CHECK-DAG: %[[M0_AUX:.*]] = arith.constant 3 : i32
+  // CHECK-DAG: %[[M0_GRID:.*]] = arith.constant 1024 : index
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mod_up_to_max_w32_deg65536 blocks in (%[[M0_GRID]], %{{.*}}, %{{.*}}) threads in (%{{.*}}, %{{.*}}, %{{.*}}) args({{.*}}%[[M0_OST]] : index, %[[M0_POFF]] : i32, %[[M0_NUMQ]] : i32, %[[M0_AUX]] : i32)
+  func.func @test_mod_up_to_max_basic(
+      %out: memref<4x65536xi32>, %in: memref<1x65536xi32>) {
+    cheddar_gpu.mod_up_to_max %out, %in <{
+      num_aux = 1 : i64,
+      prime_offset = 0 : i64
+    }> : (memref<4x65536xi32>, memref<1x65536xi32>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_mod_up_to_max_out_limb_range
+  // CHECK-DAG: %[[M1_OST:.*]] = arith.constant 1 : index
+  // CHECK-DAG: %[[M1_POFF:.*]] = arith.constant 1 : i32
+  // CHECK-DAG: %[[M1_NUMQ:.*]] = arith.constant 2 : i32
+  // CHECK-DAG: %[[M1_AUX:.*]] = arith.constant 3 : i32
+  // CHECK-DAG: %[[M1_GRID:.*]] = arith.constant 512 : index
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mod_up_to_max_w32_deg65536 blocks in (%[[M1_GRID]], %{{.*}}, %{{.*}}) threads in (%{{.*}}, %{{.*}}, %{{.*}}) args({{.*}}%[[M1_OST]] : index, %[[M1_POFF]] : i32, %[[M1_NUMQ]] : i32, %[[M1_AUX]] : i32)
+  func.func @test_mod_up_to_max_out_limb_range(
+      %out: memref<4x65536xi32>, %in: memref<1x65536xi32>) {
+    cheddar_gpu.mod_up_to_max %out, %in <{
+      out_limb_range = array<i64: 1, 2>
+    }> : (memref<4x65536xi32>, memref<1x65536xi32>) -> ()
+    return
+  }
+
+  // CHECK: func.func @test_mod_up_to_max_in_place_disjoint
+  // CHECK-DAG: %[[M2_OST:.*]] = arith.constant 1 : index
+  // CHECK-DAG: %[[M2_POFF:.*]] = arith.constant 1 : i32
+  // CHECK-DAG: %[[M2_NUMQ:.*]] = arith.constant 2 : i32
+  // CHECK-DAG: %[[M2_AUX:.*]] = arith.constant 3 : i32
+  // CHECK-DAG: %[[M2_GRID:.*]] = arith.constant 512 : index
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mod_up_to_max_w32_deg65536 blocks in (%[[M2_GRID]], %{{.*}}, %{{.*}}) threads in (%{{.*}}, %{{.*}}, %{{.*}}) args({{.*}}%[[M2_OST]] : index, %[[M2_POFF]] : i32, %[[M2_NUMQ]] : i32, %[[M2_AUX]] : i32)
+  func.func @test_mod_up_to_max_in_place_disjoint(
+      %buf: memref<4x65536xi32>) {
+    cheddar_gpu.mod_up_to_max %buf, %buf <{
+      out_limb_range = array<i64: 1, 2>
+    }> : (memref<4x65536xi32>, memref<4x65536xi32>) -> ()
+    return
+  }
+}
+
+// -----
+
+#params_mutm_64 = #cheddar_gpu.params<word = 64, log_n = 16, ter = [17], main = [97, 193], aux = [257], level_config = [[[2 : i32, 1 : i32]]], alpha = 1, dnum = 0>
+
+module attributes {cheddar_gpu.params = #params_mutm_64} {
+  // CHECK: gpu.module @cheddar_kernels
+  // CHECK-NOT: @__cheddar_q_inv
+  // CHECK: memref.global "private" constant @__cheddar_primes : memref<4xi64> = dense<[17, 97, 193, 257]>
+  // CHECK-NOT: @__cheddar_q_inv
+  // CHECK:   gpu.func @cheddar_gpu_mod_up_to_max_w64_deg65536
+  // CHECK:     arith.remui %{{.*}}, %{{.*}} : i64
+  // CHECK:     gpu.return
+  // CHECK:   }
+
+  // CHECK: func.func @test_mod_up_to_max_64bit
+  // CHECK: gpu.launch_func @cheddar_kernels::@cheddar_gpu_mod_up_to_max_w64_deg65536
+  func.func @test_mod_up_to_max_64bit(
+      %out: memref<3x65536xi64>, %in: memref<1x65536xi64>) {
+    cheddar_gpu.mod_up_to_max %out, %in
+        : (memref<3x65536xi64>, memref<1x65536xi64>) -> ()
+    return
+  }
+}
