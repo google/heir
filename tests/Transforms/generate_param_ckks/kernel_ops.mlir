@@ -70,3 +70,20 @@ module {
     return %0 : !secret.secret<tensor<2xf32>>
   }
 }
+
+// -----
+
+// kernel.eval_chebyshev with p(x) = 260*T_1(x) - 260*T_3(x).
+// L1 bound sum(|c_k|) = 520 would require 57 bits (18 digits), whereas the
+// exact max on [-1, 1] is ~400.3 -> ceil(log2(400.3)) + 2 = 11 -> firstModBits = 56 (17 digits).
+// CHECK: {ckks.schemeParam = #ckks.scheme_param<logN = 13, Q = {{\[[0-9]{17}\]}}, P = [{{[0-9]+}}], logDefaultScale = 45>
+module {
+  func.func @eval_chebyshev_tight_bound(%arg0: !secret.secret<tensor<4xf32>> {mgmt.mgmt = #mgmt.mgmt<level = 0>}) -> (!secret.secret<tensor<4xf32>> {mgmt.mgmt = #mgmt.mgmt<level = 0>}) {
+    %0 = secret.generic(%arg0: !secret.secret<tensor<4xf32>> {mgmt.mgmt = #mgmt.mgmt<level = 0>}) attrs = {arg0 = {mgmt.mgmt = #mgmt.mgmt<level = 0>}} {
+    ^body(%input0: tensor<4xf32>):
+      %1 = kernel.eval_chebyshev %input0 <coefficients = [0.0 : f64, 260.0 : f64, 0.0 : f64, -260.0 : f64]> {mgmt.mgmt = #mgmt.mgmt<level = 0>} : tensor<4xf32> -> tensor<4xf32>
+      secret.yield %1 : tensor<4xf32>
+    } -> (!secret.secret<tensor<4xf32>> {mgmt.mgmt = #mgmt.mgmt<level = 0>})
+    return %0 : !secret.secret<tensor<4xf32>>
+  }
+}

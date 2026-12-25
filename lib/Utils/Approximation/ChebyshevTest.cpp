@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 #include "gmock/gmock.h"  // from @googletest
 #include "gtest/gtest.h"  // from @googletest
@@ -135,6 +136,69 @@ TEST(ChebyshevTest, ExpAutoSelectDegree) {
     error = std::max(error, std::abs(expected - actual));
   }
   EXPECT_LT(error, 1e-14);
+}
+
+TEST(ChebyshevTest, MinMaxEmptyConstantLinear) {
+  auto empty = chebyshevMinMax({});
+  ASSERT_TRUE(empty.has_value());
+  EXPECT_DOUBLE_EQ(empty->first, 0.0);
+  EXPECT_DOUBLE_EQ(empty->second, 0.0);
+
+  auto constant = chebyshevMinMax({-3.5});
+  ASSERT_TRUE(constant.has_value());
+  EXPECT_DOUBLE_EQ(constant->first, -3.5);
+  EXPECT_DOUBLE_EQ(constant->second, -3.5);
+
+  // 2.0 + 3.0 * x on [-1, 1] -> [-1.0, 5.0]
+  auto linear = chebyshevMinMax({2.0, 3.0});
+  ASSERT_TRUE(linear.has_value());
+  EXPECT_DOUBLE_EQ(linear->first, -1.0);
+  EXPECT_DOUBLE_EQ(linear->second, 5.0);
+}
+
+TEST(ChebyshevTest, MinMaxT3) {
+  // T_3(x) = 4x^3 - 3x has extrema +-1 at x = +-0.5 and +-1.
+  auto mm = chebyshevMinMax({0.0, 0.0, 0.0, 1.0});
+  ASSERT_TRUE(mm.has_value());
+  EXPECT_THAT(mm->first, DoubleNear(-1.0, 1e-12));
+  EXPECT_THAT(mm->second, DoubleNear(1.0, 1e-12));
+}
+
+TEST(ChebyshevTest, MaxAbsTighterThanL1Bound) {
+  // p(x) = 260*T_1(x) - 260*T_3(x) = 1040*(x - x^3).
+  // L1 bound is 520, but true max on [-1, 1] is at x = +-1/sqrt(3):
+  // 1040 * 2 / (3*sqrt(3)) ~= 400.296...
+  std::vector<double> coeffs = {0.0, 260.0, 0.0, -260.0};
+  double expected = 1040.0 * 2.0 / (3.0 * std::sqrt(3.0));
+  EXPECT_THAT(chebyshevMaxAbs(coeffs), DoubleNear(expected, 1e-10));
+}
+
+TEST(ChebyshevTest, MaxAbsSinPiX) {
+  // Interpolate sin(pi * x) on [-1, 1]; true min/max are -1 and +1,
+  // while sum |c_k| is larger than 1.
+  constexpr double kPi = 3.14159265358979323846;
+  auto func = [](const APFloat& x) {
+    return APFloat(std::sin(kPi * x.convertToDouble()));
+  };
+  SmallVector<APFloat> apCoeffs;
+  interpolateChebyshevWithSmartDegreeSelection(func, apCoeffs);
+  std::vector<double> coeffs;
+  coeffs.reserve(apCoeffs.size());
+  for (const APFloat& c : apCoeffs) {
+    coeffs.push_back(c.convertToDouble());
+  }
+  auto mm = chebyshevMinMax(coeffs);
+  ASSERT_TRUE(mm.has_value());
+  EXPECT_THAT(mm->first, DoubleNear(-1.0, 1e-12));
+  EXPECT_THAT(mm->second, DoubleNear(1.0, 1e-12));
+  EXPECT_THAT(chebyshevMaxAbs(coeffs), DoubleNear(1.0, 1e-12));
+}
+
+TEST(ChebyshevTest, MaxAbsFallsBackAboveMaxDegree) {
+  std::vector<double> coeffs = {0.0, 260.0, 0.0, -260.0};
+  EXPECT_FALSE(chebyshevMinMax(coeffs, /*maxDegree=*/2).has_value());
+  // Falls back to sum |c_k| = 520.0.
+  EXPECT_DOUBLE_EQ(chebyshevMaxAbs(coeffs, /*maxDegree=*/2), 520.0);
 }
 
 }  // namespace
