@@ -19,26 +19,26 @@
 module attributes {
   bgv.schemeParam = #bgv.scheme_param<logN = 4, Q = [65537, 114689], P = [163841], plaintextModulus = 65537>
 } {
-  // CHECK: func.func @test_radd(%[[LHS:.*]]: tensor<1x2x16x2xui32>, %[[RHS:.*]]: tensor<1x2x16x2xui32>) -> tensor<1x2x16x2xui32>
+  // CHECK: func.func @test_radd(%[[LHS:.*]]: tensor<1x2x16x2xui32, #cross_tpu.encoding>, %[[RHS:.*]]: tensor<1x2x16x2xui32, #cross_tpu.encoding>) -> tensor<1x2x16x2xui32, #cross_tpu.encoding>
   func.func @test_radd(%lhs: !ct_L1, %rhs: !ct_L1) -> !ct_L1 {
-    // CHECK: %[[RES:.*]] = cross_tpu.add %[[LHS]], %[[RHS]] : tensor<1x2x16x2xui32>
-    // CHECK: return %[[RES]] : tensor<1x2x16x2xui32>
+    // CHECK: %[[RES:.*]] = cross_tpu.add %[[LHS]], %[[RHS]] : tensor<1x2x16x2xui32, #cross_tpu.encoding>
+    // CHECK: return %[[RES]] : tensor<1x2x16x2xui32, #cross_tpu.encoding>
     %sum = lwe.radd %lhs, %rhs : (!ct_L1, !ct_L1) -> !ct_L1
     return %sum : !ct_L1
   }
 
-  // CHECK: func.func @test_rsub(%[[LHS:.*]]: tensor<1x2x16x1xui32>, %[[RHS:.*]]: tensor<1x2x16x1xui32>) -> tensor<1x2x16x1xui32>
+  // CHECK: func.func @test_rsub(%[[LHS:.*]]: tensor<1x2x16x1xui32, #cross_tpu.encoding>, %[[RHS:.*]]: tensor<1x2x16x1xui32, #cross_tpu.encoding>) -> tensor<1x2x16x1xui32, #cross_tpu.encoding>
   func.func @test_rsub(%lhs: !ct_L0, %rhs: !ct_L0) -> !ct_L0 {
-    // CHECK: %[[RES:.*]] = cross_tpu.sub %[[LHS]], %[[RHS]] : tensor<1x2x16x1xui32>
-    // CHECK: return %[[RES]] : tensor<1x2x16x1xui32>
+    // CHECK: %[[RES:.*]] = cross_tpu.sub %[[LHS]], %[[RHS]] : tensor<1x2x16x1xui32, #cross_tpu.encoding>
+    // CHECK: return %[[RES]] : tensor<1x2x16x1xui32, #cross_tpu.encoding>
     %diff = lwe.rsub %lhs, %rhs : (!ct_L0, !ct_L0) -> !ct_L0
     return %diff : !ct_L0
   }
 
-  // CHECK: func.func @test_radd_batched(%[[LHS:.*]]: tensor<4x2x16x2xui32>, %[[RHS:.*]]: tensor<4x2x16x2xui32>) -> tensor<4x2x16x2xui32>
+  // CHECK: func.func @test_radd_batched(%[[LHS:.*]]: tensor<4x2x16x2xui32, #cross_tpu.encoding>, %[[RHS:.*]]: tensor<4x2x16x2xui32, #cross_tpu.encoding>) -> tensor<4x2x16x2xui32, #cross_tpu.encoding>
   func.func @test_radd_batched(%lhs: tensor<4x!ct_L1>, %rhs: tensor<4x!ct_L1>) -> tensor<4x!ct_L1> {
-    // CHECK: %[[RES:.*]] = cross_tpu.add %[[LHS]], %[[RHS]] : tensor<4x2x16x2xui32>
-    // CHECK: return %[[RES]] : tensor<4x2x16x2xui32>
+    // CHECK: %[[RES:.*]] = cross_tpu.add %[[LHS]], %[[RHS]] : tensor<4x2x16x2xui32, #cross_tpu.encoding>
+    // CHECK: return %[[RES]] : tensor<4x2x16x2xui32, #cross_tpu.encoding>
     %sum = lwe.radd %lhs, %rhs : (tensor<4x!ct_L1>, tensor<4x!ct_L1>) -> tensor<4x!ct_L1>
     return %sum : tensor<4x!ct_L1>
   }
@@ -58,10 +58,10 @@ module attributes {
 module attributes {
   ckks.schemeParam = #ckks.scheme_param<logN = 4, Q = [65537, 114689], P = [163841, 180225], logDefaultScale = 16>
 } {
-  // CHECK: func.func @test_ckks_radd(%[[LHS:.*]]: tensor<1x2x16x1xui32>, %[[RHS:.*]]: tensor<1x2x16x1xui32>) -> tensor<1x2x16x1xui32>
+  // CHECK: func.func @test_ckks_radd(%[[LHS:.*]]: tensor<1x2x16x1xui32, #cross_tpu.encoding>, %[[RHS:.*]]: tensor<1x2x16x1xui32, #cross_tpu.encoding>) -> tensor<1x2x16x1xui32, #cross_tpu.encoding>
   func.func @test_ckks_radd(%lhs: !ct_ckks, %rhs: !ct_ckks) -> !ct_ckks {
-    // CHECK: %[[RES:.*]] = cross_tpu.add %[[LHS]], %[[RHS]] : tensor<1x2x16x1xui32>
-    // CHECK: return %[[RES]] : tensor<1x2x16x1xui32>
+    // CHECK: %[[RES:.*]] = cross_tpu.add %[[LHS]], %[[RHS]] : tensor<1x2x16x1xui32, #cross_tpu.encoding>
+    // CHECK: return %[[RES]] : tensor<1x2x16x1xui32, #cross_tpu.encoding>
     %sum = lwe.radd %lhs, %rhs : (!ct_ckks, !ct_ckks) -> !ct_ckks
     return %sum : !ct_ckks
   }
