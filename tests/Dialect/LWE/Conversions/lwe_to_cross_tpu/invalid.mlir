@@ -223,3 +223,26 @@ module attributes {
     return %neg : !ct_neg
   }
 }
+
+// -----
+
+!Z65537_rmul_shape = !mod_arith.int<65537 : i64>
+!rns_rmul_shape = !rns.rns<!Z65537_rmul_shape>
+#ring_rmul_shape = #polynomial.ring<coefficientType = !rns_rmul_shape, polynomialModulus = <1 + x**16>>
+#encoding_rmul_shape = #lwe.full_crt_packing_encoding<scaling_factor = 0>
+#key_rmul_shape = #lwe.key<>
+#mc_rmul_shape = #lwe.modulus_chain<elements = <65537 : i64>, current = 0>
+#cs_rmul_2 = #lwe.ciphertext_space<ring = #ring_rmul_shape, encryption_type = lsb, size = 2>
+#cs_rmul_3 = #lwe.ciphertext_space<ring = #ring_rmul_shape, encryption_type = lsb, size = 3>
+!ct_rmul_2 = !lwe.lwe_ciphertext<encoding = #encoding_rmul_shape, ciphertext_space = #cs_rmul_2, key = #key_rmul_shape, modulus_chain = #mc_rmul_shape>
+!ct_rmul_3 = !lwe.lwe_ciphertext<encoding = #encoding_rmul_shape, ciphertext_space = #cs_rmul_3, key = #key_rmul_shape, modulus_chain = #mc_rmul_shape>
+
+module attributes {
+  bgv.schemeParam = #bgv.scheme_param<logN = 4, Q = [65537], P = [163841], plaintextModulus = 65537>
+} {
+  func.func @rmul_mismatched_batch(%lhs: tensor<4x!ct_rmul_2>, %rhs: !ct_rmul_2) -> tensor<4x!ct_rmul_3> {
+    // expected-error @below {{failed to legalize operation 'lwe.rmul'}}
+    %prod = lwe.rmul %lhs, %rhs : (tensor<4x!ct_rmul_2>, !ct_rmul_2) -> tensor<4x!ct_rmul_3>
+    return %prod : tensor<4x!ct_rmul_3>
+  }
+}
