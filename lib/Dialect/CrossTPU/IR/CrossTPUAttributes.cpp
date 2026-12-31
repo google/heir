@@ -2,14 +2,38 @@
 
 #include <cstdint>
 
-#include "llvm/include/llvm/ADT/STLFunctionalExtras.h"  // from @llvm-project
-#include "mlir/include/mlir/IR/BuiltinAttributes.h"     // from @llvm-project
-#include "mlir/include/mlir/IR/Diagnostics.h"           // from @llvm-project
-#include "mlir/include/mlir/Support/LogicalResult.h"    // from @llvm-project
+#include "llvm/include/llvm/ADT/STLFunctionalExtras.h"   // from @llvm-project
+#include "mlir/include/mlir/IR/BuiltinAttributes.h"      // from @llvm-project
+#include "mlir/include/mlir/IR/BuiltinTypeInterfaces.h"  // from @llvm-project
+#include "mlir/include/mlir/IR/Diagnostics.h"            // from @llvm-project
+#include "mlir/include/mlir/IR/Types.h"                  // from @llvm-project
+#include "mlir/include/mlir/Support/LLVM.h"              // from @llvm-project
+#include "mlir/include/mlir/Support/LogicalResult.h"     // from @llvm-project
 
 namespace mlir {
 namespace heir {
 namespace cross_tpu {
+
+::mlir::LogicalResult EncodingAttr::verifyEncoding(
+    ::mlir::ArrayRef<int64_t> shape, ::mlir::Type elementType,
+    ::llvm::function_ref<::mlir::InFlightDiagnostic()> emitError) const {
+  if (shape.size() != 4) {
+    return emitError() << "cross_tpu.encoding requires rank-4 tensor, got rank "
+                       << shape.size();
+  }
+  for (int64_t dim : shape) {
+    if (::mlir::ShapedType::isDynamic(dim) || dim <= 0) {
+      return emitError()
+             << "cross_tpu.encoding requires statically shaped positive "
+                "dimensions";
+    }
+  }
+  if (!elementType.isUnsignedInteger(32)) {
+    return emitError() << "cross_tpu.encoding requires ui32 element type, got "
+                       << elementType;
+  }
+  return ::mlir::success();
+}
 
 ::mlir::LogicalResult ParamsAttr::verify(
     ::llvm::function_ref<::mlir::InFlightDiagnostic()> emitError,

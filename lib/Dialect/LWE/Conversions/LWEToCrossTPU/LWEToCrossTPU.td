@@ -8,12 +8,14 @@ def LWEToCrossTPU : Pass<"lwe-to-cross-tpu", "mlir::ModuleOp"> {
 
   let description = [{
     This pass lowers Ring-LWE operations in the `lwe` dialect to the
-    `cross_tpu` dialect, attaching the RNS prime tower as an
-    `cross_tpu.params` attribute on the enclosing module.
+    `cross_tpu` dialect, attaching the RNS prime tower as a
+    `cross_tpu.params` attribute on the enclosing module. Operands are assumed
+    to be in NTT (evaluation) domain.
   }];
 
   let dependentDialects = [
     "mlir::heir::cross_tpu::CrossTPUDialect",
+    "mlir::tensor::TensorDialect",
   ];
 }
 

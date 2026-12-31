@@ -5,6 +5,20 @@ include "lib/Dialect/CrossTPU/IR/CrossTPUDialect.td"
 
 include "mlir/IR/AttrTypeBase.td"
 include "mlir/IR/OpBase.td"
+include "mlir/IR/TensorEncoding.td"
+
+def CrossTPU_EncodingAttr : AttrDef<CrossTPU_Dialect, "Encoding", [
+    DeclareAttrInterfaceMethods<VerifiableTensorEncoding>
+]> {
+  let mnemonic = "encoding";
+  let summary = "Marks a rank-4 ui32 tensor as a CrossTPU RNS polynomial tensor.";
+  let description = [{
+    Tensor encoding attribute attached to `RankedTensorType` to distinguish
+    CrossTPU RNS polynomial tensors
+    `tensor<batch x size x N x num_moduli x ui32, #cross_tpu.encoding>`
+    from unrelated rank-4 `ui32` tensors in the same module.
+  }];
+}
 
 def CrossTPU_ParamsAttr : AttrDef<CrossTPU_Dialect, "Params"> {
   let mnemonic = "params";
