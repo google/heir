@@ -16,6 +16,7 @@ cc_library(
         "@heir//lib/Utils",
         "@heir//lib/Utils:LogArithmetic",
         "@heir//lib/Utils:MathUtils",
+        "@heir//lib/Utils/Approximation:Chebyshev",
         "@llvm-project//llvm:Support",
         "@llvm-project//mlir:Analysis",
         "@llvm-project//mlir:ArithDialect",

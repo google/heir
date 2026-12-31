@@ -13,6 +13,8 @@ cc_library(
     srcs = ["Chebyshev.cpp"],
     hdrs = ["Chebyshev.h"],
     deps = [
+        "@eigen",
+        "@heir//lib/Utils:MathUtils",
         "@heir//lib/Utils/Polynomial",
         "@llvm-project//llvm:Support",
         "@llvm-project//mlir:Support",

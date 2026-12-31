@@ -1,12 +1,19 @@
 
+#include "lib/Utils/Approximation/Chebyshev.h"
+
 #include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
+#include <utility>
 #include <vector>
 
+#include "Eigen/Core"         // from @eigen
+#include "Eigen/Eigenvalues"  // from @eigen
+#include "lib/Utils/MathUtils.h"
 #include "lib/Utils/Polynomial/Polynomial.h"
 #include "llvm/include/llvm/ADT/APFloat.h"            // from @llvm-project
 #include "llvm/include/llvm/ADT/SmallVectorExtras.h"  // from @llvm-project
@@ -312,6 +319,145 @@ void interpolateChebyshevWithSmartDegreeSelection(
   for (auto& coeff : chebCoeffs) {
     outputChebCoeffs.push_back(coeff);
   }
+}
+
+double evalChebyshev(::llvm::ArrayRef<double> coefficients, double x) {
+  if (coefficients.empty()) {
+    return 0.0;
+  }
+  double bKp1 = 0.0;
+  double bKp2 = 0.0;
+  for (int64_t k = static_cast<int64_t>(coefficients.size()) - 1; k >= 1; --k) {
+    double bK = coefficients[k] + 2.0 * x * bKp1 - bKp2;
+    bKp2 = bKp1;
+    bKp1 = bK;
+  }
+  return coefficients[0] + x * bKp1 - bKp2;
+}
+
+std::optional<std::pair<double, double>> chebyshevMinMax(
+    ::llvm::ArrayRef<double> coefficients, int64_t maxDegree) {
+  double maxCoeff = 0.0;
+  for (double c : coefficients) {
+    maxCoeff = std::max(maxCoeff, std::fabs(c));
+  }
+  if (maxCoeff == 0.0) {
+    return std::make_pair(0.0, 0.0);
+  }
+
+  // Trim trailing near-zero coefficients (e.g. FFT noise on odd/even functions)
+  // so the colleague matrix is not ill-conditioned from dividing by a tiny
+  // leading derivative coefficient.
+  constexpr double kTrimTolerance = 1e-14;
+  int64_t degree = static_cast<int64_t>(coefficients.size()) - 1;
+  while (degree > 0 &&
+         std::fabs(coefficients[degree]) <= kTrimTolerance * maxCoeff) {
+    --degree;
+  }
+  if (degree == 0) {
+    return std::make_pair(coefficients[0], coefficients[0]);
+  }
+  if (degree > maxDegree) {
+    return std::nullopt;
+  }
+
+  double minVal = evalChebyshev(coefficients, -1.0);
+  double maxVal = evalChebyshev(coefficients, 1.0);
+  if (minVal > maxVal) {
+    std::swap(minVal, maxVal);
+  }
+  if (degree == 1) {
+    return std::make_pair(minVal, maxVal);
+  }
+
+  // Differentiate p(x) = sum_{k=0}^d c_k T_k(x) into p'(x) = sum_{k=0}^{d-1}
+  // b_k T_k(x) using the backward recurrence:
+  //   b_{d-1} = 2 * d * c_d
+  //   b_{d-2} = 2 * (d - 1) * c_{d-1}
+  //   b_k = b_{k+2} + 2 * (k + 1) * c_{k+1}  for k = d-3 .. 0
+  //   b_0 /= 2
+  int64_t derivDeg = degree - 1;
+  SmallVector<double> deriv(derivDeg + 1, 0.0);
+  deriv[derivDeg] = 2.0 * static_cast<double>(degree) * coefficients[degree];
+  if (derivDeg >= 1) {
+    deriv[derivDeg - 1] =
+        2.0 * static_cast<double>(degree - 1) * coefficients[degree - 1];
+  }
+  for (int64_t k = derivDeg - 2; k >= 0; --k) {
+    deriv[k] =
+        deriv[k + 2] + 2.0 * static_cast<double>(k + 1) * coefficients[k + 1];
+  }
+  deriv[0] *= 0.5;
+
+  // Trim tiny trailing derivative coefficients to keep the colleague matrix
+  // well-conditioned.
+  double maxDerivCoeff = 0.0;
+  for (double b : deriv) {
+    maxDerivCoeff = std::max(maxDerivCoeff, std::fabs(b));
+  }
+  constexpr double kDerivTrimTolerance = 1e-12;
+  while (derivDeg > 0 &&
+         std::fabs(deriv[derivDeg]) <= kDerivTrimTolerance * maxDerivCoeff) {
+    --derivDeg;
+  }
+  if (derivDeg == 0) {
+    return std::make_pair(minVal, maxVal);
+  }
+
+  auto recordPoint = [&](double x) {
+    if (x > -1.0 && x < 1.0) {
+      double val = evalChebyshev(coefficients, x);
+      minVal = std::min(minVal, val);
+      maxVal = std::max(maxVal, val);
+    }
+  };
+
+  if (derivDeg == 1) {
+    // p'(x) = b_0 + b_1 * x = 0
+    if (deriv[1] != 0.0) {
+      recordPoint(-deriv[0] / deriv[1]);
+    }
+    return std::make_pair(minVal, maxVal);
+  }
+
+  // Build the derivDeg x derivDeg colleague matrix whose eigenvalues are the
+  // roots of p'(x) = sum_{k=0}^{derivDeg} b_k T_k(x).
+  Eigen::MatrixXd colleague = Eigen::MatrixXd::Zero(derivDeg, derivDeg);
+  colleague(0, 1) = 1.0;
+  for (int64_t i = 1; i < derivDeg - 1; ++i) {
+    colleague(i, i - 1) = 0.5;
+    colleague(i, i + 1) = 0.5;
+  }
+  colleague(derivDeg - 1, derivDeg - 2) = 0.5;
+  double leadCoeff = deriv[derivDeg];
+  for (int64_t k = 0; k < derivDeg; ++k) {
+    colleague(derivDeg - 1, k) -= deriv[k] / (2.0 * leadCoeff);
+  }
+
+  Eigen::EigenSolver<Eigen::MatrixXd> solver(colleague,
+                                             /*computeEigenvectors=*/false);
+  if (solver.info() != Eigen::Success) {
+    return std::nullopt;
+  }
+
+  constexpr double kImagTolerance = 1e-10;
+  const auto& eigenvalues = solver.eigenvalues();
+  for (Eigen::Index i = 0; i < eigenvalues.size(); ++i) {
+    if (std::fabs(eigenvalues[i].imag()) < kImagTolerance) {
+      recordPoint(eigenvalues[i].real());
+    }
+  }
+  return std::make_pair(minVal, maxVal);
+}
+
+double chebyshevMaxAbs(::llvm::ArrayRef<double> coefficients,
+                       int64_t maxDegree) {
+  std::optional<std::pair<double, double>> minMax =
+      chebyshevMinMax(coefficients, maxDegree);
+  if (!minMax.has_value()) {
+    return chebyshevRangeBound(coefficients);
+  }
+  return std::max(std::fabs(minMax->first), std::fabs(minMax->second));
 }
 
 }  // namespace approximation

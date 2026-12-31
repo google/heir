@@ -8,6 +8,7 @@
 #include "lib/Analysis/Utils.h"
 #include "lib/Dialect/Kernel/IR/KernelOps.h"
 #include "lib/Dialect/Mgmt/IR/MgmtOps.h"
+#include "lib/Utils/Approximation/Chebyshev.h"
 #include "lib/Utils/LogArithmetic.h"
 #include "lib/Utils/MathUtils.h"
 #include "llvm/include/llvm/ADT/STLFunctionalExtras.h"     // from @llvm-project
@@ -229,7 +230,7 @@ std::optional<RangeState> computeRange(kernel::EvalChebyshevOp op,
       return std::nullopt;
     }
   }
-  return RangeState(Log2Arithmetic::of(chebyshevRangeBound(coeffs)));
+  return RangeState(Log2Arithmetic::of(approximation::chebyshevMaxAbs(coeffs)));
 }
 
 std::optional<RangeState> computeRange(kernel::LinearTransformOp op,
